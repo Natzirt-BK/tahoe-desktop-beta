@@ -1,0 +1,3607 @@
+diff --git a/src/dbusinterface.cpp b/src/dbusinterface.cpp
+index 1854449..6021419 100644
+--- a/src/dbusinterface.cpp
++++ b/src/dbusinterface.cpp
+@@ -6,17 +6,33 @@
+ 
+ #include "dbusinterface.h"
+ #include "dolphin_generalsettings.h"
++#include "dolphinmainwindow.h"
++#include "dolphinviewcontainer.h"
++
+ #include "global.h"
+ 
+ #include <KPropertiesDialog>
+ #include <KWindowSystem>
+ 
++#include <QApplication>
+ #include <QDBusConnection>
+ #include <QDBusConnectionInterface>
+ 
++void FinderShortcutInterface::OpenSelection()
++{
++    if (auto *window = qobject_cast<DolphinMainWindow *>(QApplication::activeWindow()); window && !QApplication::activePopupWidget()) {
++        if (auto *container = window->activeViewContainer()) {
++            container->view()->openSelectedItems();
++        }
++    }
++}
++
+ DBusInterface::DBusInterface()
+     : QObject()
+ {
++    QDBusConnection::sessionBus().registerObject(QStringLiteral("/org/kde/dolphin/Shortcuts"),
++                                                 new FinderShortcutInterface(this),
++                                                 QDBusConnection::ExportScriptableInvokables);
+     QDBusConnection::sessionBus().registerObject(QStringLiteral("/org/freedesktop/FileManager1"),
+                                                  this,
+                                                  QDBusConnection::ExportScriptableContents | QDBusConnection::ExportAdaptors);
+diff --git a/src/dbusinterface.h b/src/dbusinterface.h
+index fc465cb..78c620a 100644
+--- a/src/dbusinterface.h
++++ b/src/dbusinterface.h
+@@ -9,6 +9,16 @@
+ 
+ #include <QObject>
+ 
++class FinderShortcutInterface : public QObject
++{
++    Q_OBJECT
++    Q_CLASSINFO("D-Bus Interface", "org.kde.dolphin.Shortcuts")
++
++public:
++    using QObject::QObject;
++    Q_SCRIPTABLE void OpenSelection();
++};
++
+ class DBusInterface : QObject
+ {
+     Q_OBJECT
+diff --git a/src/dolphincontextmenu.cpp b/src/dolphincontextmenu.cpp
+index b9b6edd..236c442 100644
+--- a/src/dolphincontextmenu.cpp
++++ b/src/dolphincontextmenu.cpp
+@@ -267,6 +267,17 @@ void DolphinContextMenu::addItemContextMenu()
+ {
+     Q_ASSERT(!m_fileInfo.isNull());
+ 
++    if (m_fileInfo.url().scheme() == QLatin1String("finderapps") && !m_fileInfo.isDir()) {
++        auto *view = m_mainWindow->activeViewContainer()->view();
++        addAction(i18nc("@action:inmenu", "Open"), view, [view, items = m_selectedItems] {
++            view->openItems(items);
++        });
++        addAction(m_mainWindow->actionCollection()->action(KStandardAction::name(KStandardAction::Copy)));
++        addSeparator();
++        addAction(m_mainWindow->actionCollection()->action(QStringLiteral("properties")));
++        return;
++    }
++
+     const KFileItemListProperties &selectedItemsProps = selectedItemsProperties();
+     // This is updated live in DolphinMainWindow::slotSelectionChanged but there can
+     // be situations where there are no selected items.
+diff --git a/src/dolphinmainwindow.cpp b/src/dolphinmainwindow.cpp
+index c8e7e5f..ce06106 100644
+--- a/src/dolphinmainwindow.cpp
++++ b/src/dolphinmainwindow.cpp
+@@ -1,3 +1,4 @@
++#include <QStackedWidget>
+ /*
+  * SPDX-FileCopyrightText: 2006 Peter Penz <peter.penz19@gmail.com>
+  * SPDX-FileCopyrightText: 2006 Stefan Monov <logixoul@gmail.com>
+@@ -7,6 +8,8 @@
+  */
+ 
+ #include "dolphinmainwindow.h"
++#include "finderwindowheader.h"
++#include "findersharingandtags.h"
+ 
+ #include "admin/workerintegration.h"
+ #include "dolphin_generalsettings.h"
+@@ -56,6 +59,8 @@
+ #include <KIO/OpenUrlJob>
+ #include <KJobWidgets>
+ #include <KLocalizedString>
++#include <KLineEdit>
++#include <KUrlCompletion>
+ #include <KMessageBox>
+ #include <KProtocolInfo>
+ #include <KProtocolManager>
+@@ -81,9 +86,12 @@
+ #include <QCloseEvent>
+ #include <QDesktopServices>
+ #include <QDialog>
++#include <QDialogButtonBox>
++#include <QDir>
+ #include <QDomDocument>
+ #include <QFileInfo>
+ #include <QLineEdit>
++#include <QLabel>
+ #include <QMenuBar>
+ #include <QPushButton>
+ #include <QSharedPointer>
+@@ -91,6 +99,8 @@
+ #include <QStandardPaths>
+ #include <QTimer>
+ #include <QToolButton>
++#include <QMenu>
++#include <QVBoxLayout>
+ #include <QtConcurrentRun>
+ #include <dolphindebug.h>
+ 
+@@ -210,7 +220,278 @@ DolphinMainWindow::DolphinMainWindow()
+     setupFileItemActions();
+ 
+     const bool usePhoneUi{KRuntimePlatform::runtimePlatform().contains(QLatin1String("phone"))};
++    if (!usePhoneUi) {
++        FinderActions::installShare(this);
++        FinderActions::installTags(this);
++    }
+     setupGUI(Save | Create | ToolBar, usePhoneUi ? QStringLiteral("dolphinuiforphones.rc") : QString() /* load the default dolphinui.rc file */);
++    if (!usePhoneUi) {
++        auto *main = toolBar();
++        main->setMovable(false);
++        main->setFloatable(false);
++        main->setFixedHeight(52);
++        main->setIconSize(QSize(17,17));
++        auto *startInset = new QWidget(main);
++        startInset->setFixedSize(7, 1);
++        auto *startInsetAction = main->insertWidget(main->actions().value(0), startInset);
++        startInsetAction->setObjectName(QStringLiteral("finderToolbarStartInset"));
++        // KToolBar restores its layout margins; keep the trailing inset in its layout.
++        auto *endInset = new QWidget(main);
++        endInset->setFixedSize(9, 1);
++        main->addWidget(endInset)->setObjectName(QStringLiteral("finderToolbarEndInset"));
++        auto *frameTools = new QToolBar(this);
++        frameTools->setObjectName(QStringLiteral("finderWindowControls"));
++        frameTools->setWindowTitle(i18n("Window Controls"));
++        frameTools->setMovable(false);
++        frameTools->setFloatable(false);
++        frameTools->setFixedHeight(52);
++        frameTools->setStyleSheet(QStringLiteral("QToolBar { padding:0; margin:0; border:0; spacing:0; }"));
++        frameTools->layout()->setContentsMargins(0,0,0,0);
++        auto *toggle = actionCollection()->action(QStringLiteral("show_places_panel"));
++        auto *tools = new FinderHeader::WindowTools(m_placesPanel->parentWidget(),toggle,frameTools);
++        frameTools->addWidget(tools);
++        frameTools->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
++        frameTools->toggleViewAction()->setVisible(false);
++        insertToolBar(main,frameTools);
++        auto styleHeader = [this,main,frameTools,tools](bool full) {
++            const bool dark = qApp->palette().color(QPalette::Window).lightnessF() < .5;
++            QString sidebar = dark ? QStringLiteral("#202022") : QStringLiteral("#eff1f4");
++            const QColor surface = qApp->palette().color(QPalette::Base);
++            QString control = dark ? QStringLiteral("#282829") : QStringLiteral("#f8f8fa");
++            const QString rim = dark ? QStringLiteral("#414143") : QStringLiteral("#dedee1");
++            QString hover = dark ? QStringLiteral("#38383a") : QStringLiteral("#ebebee");
++            QString selected = dark ? QStringLiteral("#49494b") : QStringLiteral("#dedee3");
++            const QColor ink = dark ? QColor("#dddde0") : QColor("#444449");
++            // Reapplying the window stylesheet during a sidebar slide stalls the file view.
++            if (full) {
++                tools->setMaterial(QColor(sidebar), surface, ink);
++                auto icon = [&](const char *id, FinderHeader::Symbol symbol) {
++                    if (auto *action = actionCollection()->action(QString::fromLatin1(id))) {
++                        action->setIcon(FinderHeader::toolbarIcon(ink, symbol));
++                    }
++                };
++                icon("go_back", main->isRightToLeft() ? FinderHeader::Symbol::Forward : FinderHeader::Symbol::Back);
++                icon("go_forward", main->isRightToLeft() ? FinderHeader::Symbol::Back : FinderHeader::Symbol::Forward);
++                icon("toggle_search", FinderHeader::Symbol::Search);
++                icon("group_by", FinderHeader::Symbol::Group);
++                icon("finder_gallery", FinderHeader::Symbol::Gallery);
++                icon("finder_share", FinderHeader::Symbol::Share);
++                icon("finder_tags", FinderHeader::Symbol::Tags);
++                icon("hamburger_menu", FinderHeader::Symbol::More);
++                auto *dock = m_placesPanel->parentWidget();
++                dock->setStyleSheet(QStringLiteral("QDockWidget#placesDock {background:%1;border:0;}").arg(surface.name()));
++                dock->setContentsMargins(5, 0, 2, 5);
++                m_placesPanel->setStyleSheet(QStringLiteral("KFilePlacesView {background:%1;border:0;"
++                    "border-bottom-left-radius:16px;border-bottom-right-radius:16px;}").arg(sidebar));
++                setStyleSheet(QStringLiteral("QMainWindow::separator {background:%1;width:1px;height:1px;}").arg(surface.name()));
++                main->setStyleSheet(QStringLiteral("QToolBar {background:%1;border:0;padding:0;margin:0;spacing:0;}").arg(surface.name()));
++                frameTools->setStyleSheet(QStringLiteral("QToolBar {background:%1;border:0;padding:0;margin:0;spacing:0;}").arg(surface.name()));
++            }
++            for (const auto &group : {QStringList{QStringLiteral("go_back"),QStringLiteral("go_forward")},
++                                       QStringList{QStringLiteral("icons"),QStringLiteral("details"),QStringLiteral("folder_columns"),QStringLiteral("finder_gallery")},
++                                       QStringList{QStringLiteral("group_by")},QStringList{QStringLiteral("finder_share"),QStringLiteral("finder_tags"),QStringLiteral("hamburger_menu")},
++                                       QStringList{QStringLiteral("toggle_search")}}) {
++                for (int i=0; i<group.size(); ++i) {
++                    auto *button = qobject_cast<QToolButton *>(main->widgetForAction(actionCollection()->action(group[i])));
++                    if (!button) continue;
++                    const bool grouping = group[i] == QLatin1StringView("group_by");
++                    button->setToolButtonStyle(Qt::ToolButtonIconOnly);
++                    button->setIconSize(grouping ? QSize(27,19) : QSize(18,18));
++                    const bool viewGroup = group.front() == QLatin1StringView("icons");
++                    const bool commands = group.front() == QLatin1StringView("finder_share");
++                    button->setFixedSize(grouping ? 50 : (viewGroup || commands) ? 37 : 36, 36);
++                    if (viewGroup || grouping) {
++                        button->setStyleSheet(QStringLiteral("QToolButton {background:transparent; border:0; padding:0; margin:0;}"));
++                        continue;
++                    }
++                    const int left = i==0 ? 18 : 0;
++                    const int right = i==group.size()-1 ? 18 : 0;
++                    button->setStyleSheet(QStringLiteral("QToolButton {background:%1; border:1px solid %6; padding:0px; margin:0;"
++                        "border-left-width:%7px; border-right-width:%8px;"
++                        "border-top-left-radius:%4px; border-bottom-left-radius:%4px; border-top-right-radius:%5px; border-bottom-right-radius:%5px;}"
++                        "QToolButton:hover {background:%2;} QToolButton:checked,QToolButton:pressed {background:%3;}"
++                        "QToolButton::menu-indicator {width:0;height:0;}").arg(control,hover,selected).arg(left).arg(right).arg(rim).arg(left ? 1 : 0).arg(right ? 1 : 0));
++                }
++            }
++        };
++        for (auto horizontal : {Qt::LeftEdge, Qt::RightEdge}) {
++            for (auto vertical : {Qt::TopEdge, Qt::BottomEdge}) {
++                new FinderHeader::ResizeCorner(this, horizontal | vertical);
++            }
++        }
++        const QStringList paintedControls{QStringLiteral("icons"), QStringLiteral("details"), QStringLiteral("folder_columns"),
++                                          QStringLiteral("finder_gallery"), QStringLiteral("group_by")};
++        const auto styleButtons = [this, main, styleHeader, paintedControls](bool full = false) {
++            styleHeader(full);
++            for (auto *action : main->actions()) {
++                if (action->isSeparator()) {
++                    if (auto *gap = main->widgetForAction(action)) gap->setFixedWidth(17);
++                }
++            }
++            for (int i = 0; i < paintedControls.size(); ++i) {
++                auto *button = qobject_cast<QToolButton *>(main->widgetForAction(actionCollection()->action(paintedControls[i])));
++                if (button && !button->property("finderPaintsControl").toBool()) {
++                    new FinderHeader::ViewControlPaint(button, i, i == paintedControls.size()-1);
++                    button->setProperty("finderPaintsControl", true);
++                }
++            }
++        };
++        styleButtons(true);
++
++        auto standardActions = main->actions();
++        standardActions.removeAll(startInsetAction);
++        const auto toolsBegin = standardActions.indexOf(actionCollection()->action(QStringLiteral("icons")));
++        const auto toolsEnd = standardActions.indexOf(actionCollection()->action(QStringLiteral("hamburger_menu")));
++        if (toolsBegin >= 0 && toolsEnd > toolsBegin &&
++            standardActions.first() == actionCollection()->action(QStringLiteral("go_back")) &&
++            standardActions.value(1) == actionCollection()->action(QStringLiteral("go_forward")) &&
++            standardActions.value(2) == actionCollection()->action(QStringLiteral("url_navigators"))) {
++            const auto secondary = standardActions.mid(toolsBegin, toolsEnd - toolsBegin);
++            const auto navigation = standardActions.first(2);
++            auto *title = standardActions[2];
++            auto *more = standardActions[toolsEnd];
++            // Keep shortcuts and checked state on the original view actions.
++            QAction *picker = nullptr;
++            QAction *overflow = nullptr;
++            auto *afterMore = standardActions.value(toolsEnd + 1);
++            const auto isTool = [&](int index, const char *name) {
++                return secondary.value(index) == actionCollection()->action(QString::fromLatin1(name));
++            };
++            if (secondary.size() == 9 && isTool(0, "icons") && isTool(1, "details")
++                && isTool(2, "folder_columns") && isTool(3, "finder_gallery") && secondary[4]->isSeparator()
++                && isTool(5, "group_by") && secondary[6]->isSeparator() && isTool(7, "finder_share") && isTool(8, "finder_tags")) {
++                picker = new QAction(i18n("View as"), main);
++                picker->setObjectName(QStringLiteral("finderViewPicker"));
++                auto *menu = new QMenu(main);
++                menu->addActions(secondary.first(4));
++                picker->setMenu(menu);
++                auto refresh = [picker, menu] {
++                    for (auto *action : menu->actions()) {
++                        if (action->isChecked()) {
++                            picker->setIcon(action->icon());
++                            picker->setToolTip(i18n("View as: %1", action->text().remove(QLatin1Char('&'))));
++                            return;
++                        }
++                    }
++                };
++                for (auto *action : menu->actions()) connect(action, &QAction::changed, picker, refresh);
++                picker->setIcon(secondary.first()->icon());
++                refresh();
++
++                overflow = new QAction(i18n("More toolbar items"), main);
++                overflow->setObjectName(QStringLiteral("finderOverflow"));
++                auto *hidden = new QMenu(main);
++                overflow->setMenu(hidden);
++                auto *history = new QMenu(i18n("Back/Forward"), hidden);
++                history->addActions(navigation);
++                auto *views = new QMenu(i18n("View"), hidden);
++                views->addActions(secondary.first(4));
++                auto *commands = new QMenu(i18n("Action"), hidden);
++                connect(commands, &QMenu::aboutToShow, this, [this, commands, more] {
++                    commands->clear();
++                    updateHamburgerMenu();
++                    commands->addActions(static_cast<KHamburgerMenu *>(more)->menu()->actions());
++                });
++                connect(hidden, &QMenu::aboutToShow, this, [=, this] {
++                    hidden->clear();
++                    const auto visible = main->actions();
++                    if (!visible.contains(navigation.first())) {
++                        history->setEnabled(navigation.first()->isEnabled() || navigation.last()->isEnabled());
++                        hidden->addMenu(history);
++                    }
++                    if (!visible.contains(picker)) hidden->addMenu(views);
++                    if (!visible.contains(secondary[5])) hidden->addAction(secondary[5]);
++                    const bool selected = activeViewContainer() && activeViewContainer()->view()->selectedItemsCount() > 0;
++                    for (auto *action : secondary.last(2)) {
++                        if (visible.contains(action)) continue;
++                        auto *entry = hidden->addAction(action->icon(), action == secondary[8] ? i18n("Edit Tags") : action->text());
++                        entry->setMenu(action->menu());
++                        entry->setEnabled(selected && action->isEnabled());
++                    }
++                    hidden->addMenu(commands);
++                });
++            }
++            new FinderHeader::ToolbarResizeObserver(main, [main, secondary, navigation, title, more, picker, overflow, afterMore, styleButtons,
++                                                           previous = -1]() mutable {
++                const int width = main->width();
++                // Finder AX with a 216 pt sidebar switches at 554, 610, 676, 728, 762 and 947 pt.
++                // Use the remaining toolbar width so a resized sidebar shifts the breakpoints.
++                const int level = !picker ? (width >= 495 ? 5 : width >= 235 ? 1 : 0)
++                    : width >= 731 ? 5 : width >= 546 ? 4 : width >= 460 ? 3
++                    : width >= 394 ? 2 : width >= 338 ? 1 : 0;
++                const bool shareOnly = picker && level == 3 && width >= 512;
++                const int layoutId = shareOnly ? 6 : level;
++                if (layoutId == previous) return;
++                previous = layoutId;
++                QList<QAction *> wanted;
++                if (level == 5) wanted = secondary;
++                else if (level >= 2) {
++                    wanted << picker << secondary[4];
++                    if (level >= 3) wanted << secondary[5] << secondary[6];
++                    if (level >= 4) wanted << secondary[7] << secondary[8];
++                    else if (shareOnly) wanted << secondary[7];
++                }
++                // Keep surviving controls in place, including an open More menu.
++                for (auto *action : secondary + QList<QAction *>{picker}) {
++                    if (action && !wanted.contains(action) && main->actions().contains(action)) main->removeAction(action);
++                }
++                const bool compact = overflow && level < 4;
++                QAction *before = compact ? overflow : more;
++                if (!main->actions().contains(before)) {
++                    main->removeAction(compact ? more : overflow);
++                    main->insertAction(afterMore, before);
++                    if (!compact) {
++                        if (auto *button = qobject_cast<QToolButton *>(main->widgetForAction(more)))
++                            new FinderHeader::MoreButtonLayout(main, button);
++                    }
++                }
++                for (auto it = wanted.crbegin(); it != wanted.crend(); ++it) {
++                    if (!main->actions().contains(*it)) main->insertAction(before, *it);
++                    before = *it;
++                }
++                for (auto *action : navigation) {
++                    if (!level) main->removeAction(action);
++                    else if (!main->actions().contains(action)) main->insertAction(title, action);
++                }
++                styleButtons();
++                if (auto *button = picker ? qobject_cast<QToolButton *>(main->widgetForAction(picker)) : nullptr) {
++                    button->setPopupMode(QToolButton::InstantPopup);
++                    button->setToolButtonStyle(Qt::ToolButtonIconOnly);
++                    button->setFixedSize(48,36);
++                    button->setIconSize(QSize(18,18));
++                    button->setAccessibleName(picker->text());
++                    button->setStyleSheet(QStringLiteral("QToolButton { border:1px solid palette(mid); border-radius:18px;"
++                        "padding:0 10px 0 0; background:palette(base); } QToolButton:hover { background:palette(midlight); }"
++                        "QToolButton::menu-indicator { subcontrol-position:right center; right:5px; width:10px; height:10px; }"));
++                }
++                if (compact) {
++                    if (auto *gap = main->widgetForAction(afterMore)) gap->setFixedWidth(7);
++                    if (auto *button = qobject_cast<QToolButton *>(main->widgetForAction(overflow))) {
++                        button->setPopupMode(QToolButton::InstantPopup);
++                        button->setAccessibleName(overflow->text());
++                        button->setToolButtonStyle(Qt::ToolButtonTextOnly);
++                        button->setText(QStringLiteral("»"));
++                        button->setFixedSize(38,36);
++                        button->setStyleSheet(QStringLiteral("QToolButton {border:0; border-radius:18px; font-size:22px;"
++                            "background:transparent; padding:0 0 3px 0;} QToolButton:hover {background:palette(midlight);}"
++                            "QToolButton::menu-indicator {width:0;height:0;}"));
++                    }
++                    if (shareOnly) {
++                        if (auto *button = qobject_cast<QToolButton *>(main->widgetForAction(secondary[7])))
++                            button->setStyleSheet(button->styleSheet() + QStringLiteral("QToolButton {border-right-width:1px; border-top-right-radius:18px; border-bottom-right-radius:18px;}"));
++                    }
++                } else if (level < 4) {
++                    if (auto *button = qobject_cast<QToolButton *>(main->widgetForAction(more)))
++                        button->setStyleSheet(button->styleSheet() + QStringLiteral("QToolButton {border-left-width:1px; border-top-left-radius:18px; border-bottom-left-radius:18px;}"));
++                }
++            });
++        }
++        if (auto *more = qobject_cast<QToolButton *>(main->widgetForAction(actionCollection()->action(QStringLiteral("hamburger_menu"))))) {
++            new FinderHeader::MoreButtonLayout(main, more);
++        }
++        connect(qGuiApp, &QGuiApplication::paletteChanged, this, [styleHeader] { styleHeader(true); });
++
++    }
+     stateChanged(QStringLiteral("new_file"));
+ 
+     QClipboard *clipboard = QApplication::clipboard();
+@@ -271,6 +552,19 @@ DolphinMainWindow::DolphinMainWindow()
+ 
+ DolphinMainWindow::~DolphinMainWindow()
+ {
++    // KActionMenu destroys its submenu before QAction removes itself from
++    // other menus. Detach it while Qt can still disconnect the live submenu.
++    for (auto *action : actionCollection()->actions()) {
++        if (qobject_cast<KActionMenu *>(action)) {
++            const auto hosts = action->associatedObjects();
++            for (auto *host : hosts) {
++                if (auto *menu = qobject_cast<QMenu *>(host)) {
++                    menu->removeAction(action);
++                }
++            }
++        }
++    }
++
+     // This fixes a crash on Wayland when closing the mainwindow while another dialog is open.
+     disconnect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &DolphinMainWindow::updatePasteAction);
+ 
+@@ -602,7 +896,10 @@ bool DolphinMainWindow::event(QEvent *event)
+ {
+     if (event->type() == QEvent::ShortcutOverride) {
+         const QKeyEvent *keyEvent = static_cast<QKeyEvent *>(event);
+-        if (keyEvent->key() == Qt::Key_Space && m_activeViewContainer->view()->handleSpaceAsNormalKey()) {
++        const auto *view = m_activeViewContainer ? m_activeViewContainer->view() : nullptr;
++        const bool plainReturn = keyEvent->key() == Qt::Key_Return && keyEvent->modifiers() == Qt::NoModifier;
++        if ((plainReturn && (!view || !view->hasFileViewFocus() || view->selectedItemsCount() == 0))
++            || (keyEvent->key() == Qt::Key_Space && view && view->handleSpaceAsNormalKey())) {
+             event->accept();
+             return true;
+         }
+@@ -795,6 +1092,7 @@ void DolphinMainWindow::setSessionAutoSaveEnabled(bool enable)
+ 
+         connect(m_tabWidget, &DolphinTabWidget::urlChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
+         connect(m_tabWidget, &DolphinTabWidget::tabCountChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
++        connect(m_tabWidget, &DolphinTabWidget::tabStateChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
+         connect(m_tabWidget, &DolphinTabWidget::activeViewChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
+     } else if (m_sessionSaveTimer) {
+         m_sessionSaveTimer->stop();
+@@ -1603,6 +1901,11 @@ void DolphinMainWindow::updateHamburgerMenu()
+             && !toolbarActions.contains(ac->action(QStringLiteral("view_settings"))))) {
+         menu->addAction(ac->action(QStringLiteral("view_mode")));
+     }
++    for (const auto &name : {QStringLiteral("folder_columns"), QStringLiteral("finder_gallery"), QStringLiteral("group_by"),
++                            QStringLiteral("finder_share"), QStringLiteral("finder_tags")}) {
++        if (auto *action = ac->action(name); action && !toolbarActions.contains(action))
++            menu->addAction(action);
++    }
+     if (!toolBar()->isVisible() || !toolbarActions.contains(ac->action(QStringLiteral("view_settings")))) {
+         menu->addAction(ac->action(QStringLiteral("show_hidden_files")));
+         menu->addAction(ac->action(QStringLiteral("sort")));
+@@ -1786,6 +2089,17 @@ void DolphinMainWindow::setupActions()
+ {
+     auto hamburgerMenuAction = KStandardAction::hamburgerMenu(nullptr, nullptr, actionCollection());
+ 
++    auto *openSelection = actionCollection()->addAction(QStringLiteral("finder_open_selection"));
++    openSelection->setText(i18nc("@action", "Open Selection"));
++    openSelection->setAutoRepeat(false);
++    actionCollection()->setDefaultShortcuts(openSelection, {Qt::META | Qt::Key_O, Qt::META | Qt::Key_Down});
++    addAction(openSelection);
++    connect(openSelection, &QAction::triggered, this, [this] {
++        if (m_activeViewContainer) {
++            m_activeViewContainer->view()->openSelectedItems();
++        }
++    });
++
+     // setup 'File' menu
+     m_newFileMenu = new DolphinNewFileMenu(nullptr, nullptr, this);
+     actionCollection()->addAction(QStringLiteral("new_menu"), m_newFileMenu);
+@@ -2076,6 +2390,66 @@ void DolphinMainWindow::setupActions()
+     actionCollection()->setDefaultShortcut(editableLocation, Qt::Key_F6);
+     connect(editableLocation, &KToggleAction::triggered, this, &DolphinMainWindow::toggleEditLocation);
+ 
++    auto *goToFolder = actionCollection()->addAction(QStringLiteral("finder_go_to_folder"));
++    goToFolder->setText(i18nc("@action:inmenu", "Go to Folder…"));
++    goToFolder->setIcon(QIcon::fromTheme(QStringLiteral("folder-open")));
++    actionCollection()->setDefaultShortcut(goToFolder, Qt::META | Qt::SHIFT | Qt::Key_G);
++    connect(goToFolder, &QAction::triggered, this, [this] {
++        const QUrl location = activeViewContainer()->url();
++        const QString origin = location.isLocalFile() ? location.toLocalFile() : QDir::homePath();
++        auto *dialog = new QDialog(this);
++        dialog->setObjectName(QStringLiteral("finderGoToFolderDialog"));
++        dialog->setAttribute(Qt::WA_DeleteOnClose);
++        dialog->setWindowModality(Qt::WindowModal);
++        dialog->setWindowTitle(i18nc("@title:window", "Go to Folder"));
++        dialog->setMinimumWidth(440);
++        auto *layout = new QVBoxLayout(dialog);
++        auto *path = new KLineEdit(dialog);
++        path->setObjectName(QStringLiteral("finderFolderPath"));
++        path->setAccessibleName(i18nc("@label", "Folder path"));
++        path->setPlaceholderText(i18nc("@info:placeholder", "Enter a folder path"));
++        auto *completion = new KUrlCompletion(KUrlCompletion::DirCompletion);
++        completion->setDir(QUrl::fromLocalFile(origin));
++        path->setCompletionObject(completion);
++        path->setAutoDeleteCompletionObject(true);
++        path->setCompletionMode(KCompletion::CompletionPopup);
++        layout->addWidget(path);
++
++        auto *error = new QLabel(dialog);
++        error->setObjectName(QStringLiteral("finderFolderError"));
++        error->setWordWrap(true);
++        error->hide();
++        layout->addWidget(error);
++
++        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
++        auto *go = buttons->button(QDialogButtonBox::Ok);
++        go->setText(i18nc("@action:button", "Go"));
++        go->setEnabled(false);
++        layout->addWidget(buttons);
++        connect(path, &QLineEdit::textChanged, dialog, [go, error](const QString &text) {
++            go->setEnabled(!text.isEmpty());
++            error->hide();
++        });
++        connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
++        connect(buttons, &QDialogButtonBox::accepted, dialog, [this, dialog, path, origin, error] {
++            const QString input = KShell::tildeExpand(path->text());
++            // Keep literal spaces in a path and accept a pasted file URL.
++            const QUrl destination = input.startsWith(QLatin1String("file:"))
++                ? QUrl(input)
++                : QUrl::fromLocalFile(QDir(origin).absoluteFilePath(input));
++            if (!destination.isLocalFile() || !destination.host().isEmpty() || !QFileInfo(destination.toLocalFile()).isDir()) {
++                error->setText(i18nc("@info", "This folder could not be found."));
++                error->show();
++                path->setFocus();
++                return;
++            }
++            dialog->accept();
++            changeUrl(destination);
++        });
++        path->setFocus();
++        dialog->open();
++    });
++
+     QAction *replaceLocation = actionCollection()->addAction(QStringLiteral("replace_location"));
+     replaceLocation->setText(i18nc("@action:inmenu Navigation Bar", "Replace Location"));
+     // i18n: "enter" is used both in the meaning of "writing" and "going to" a new location here.
+@@ -2165,6 +2539,36 @@ void DolphinMainWindow::setupActions()
+                                     "has their own <filename>Home</filename> that contains their personal files, "
+                                     "as well as hidden folders for their applications' data and configuration files."));
+ 
++    const auto addFolderDestination = [this](const QString &id, const QString &label, const QString &icon,
++                                             const QUrl &url, const QKeySequence &shortcut) {
++        auto *action = actionCollection()->addAction(id);
++        action->setText(label);
++        action->setIcon(QIcon::fromTheme(icon));
++        action->setEnabled(!url.isEmpty());
++        if (!shortcut.isEmpty()) {
++            actionCollection()->setDefaultShortcut(action, shortcut);
++        }
++        connect(action, &QAction::triggered, this, [this, url] { changeUrl(url); });
++    };
++    addFolderDestination(QStringLiteral("finder_go_recents"), i18nc("@action:inmenu Go", "Recents"),
++                         QStringLiteral("document-open-recent"), QUrl(QStringLiteral("recentlyused:/files")),
++                         Qt::META | Qt::SHIFT | Qt::Key_F);
++    addFolderDestination(QStringLiteral("finder_go_desktop"), i18nc("@action:inmenu Go", "Desktop"),
++                         QStringLiteral("user-desktop"), QUrl::fromLocalFile(QStandardPaths::writableLocation(QStandardPaths::DesktopLocation)),
++                         Qt::META | Qt::SHIFT | Qt::Key_D);
++    addFolderDestination(QStringLiteral("finder_go_documents"), i18nc("@action:inmenu Go", "Documents"),
++                         QStringLiteral("folder-documents"), QUrl::fromLocalFile(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)),
++                         Qt::META | Qt::SHIFT | Qt::Key_O);
++    addFolderDestination(QStringLiteral("finder_go_downloads"), i18nc("@action:inmenu Go", "Downloads"),
++                         QStringLiteral("folder-downloads"), QUrl::fromLocalFile(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)),
++                         {});
++
++    auto *applicationsAction = actionCollection()->addAction(QStringLiteral("go_finder_applications"));
++    applicationsAction->setText(i18nc("@action:inmenu Go", "&Applications"));
++    connect(applicationsAction, &QAction::triggered, this, [this] {
++        changeUrl(QUrl(QStringLiteral("finderapps:/")));
++    });
++
+     // setup 'Tools' menu
+     QAction *compareFiles = actionCollection()->addAction(QStringLiteral("compare_files"));
+     compareFiles->setText(i18nc("@action:inmenu Tools", "Compare Files"));
+@@ -2354,7 +2758,11 @@ void DolphinMainWindow::setupDockWidgets()
+     InformationPanel *infoPanel = new InformationPanel(infoDock);
+     infoPanel->setCustomContextMenuActions({lockLayoutAction});
+     connect(infoPanel, &InformationPanel::urlActivated, this, &DolphinMainWindow::handleUrl);
+-    infoDock->setWidget(infoPanel);
++    auto *pages = new QStackedWidget(infoDock);
++    pages->setObjectName(QStringLiteral("informationPages"));
++    pages->addWidget(infoPanel);
++    pages->addWidget(new QWidget(pages));
++    infoDock->setWidget(pages);
+ 
+     createPanelAction(QIcon::fromTheme(QStringLiteral("documentinfo")), Qt::Key_F11, infoDock, QStringLiteral("show_information_panel"));
+ 
+@@ -2777,6 +3185,17 @@ void DolphinMainWindow::refreshViews()
+ 
+ void DolphinMainWindow::connectViewSignals(DolphinViewContainer *container)
+ {
++#if HAVE_BALOO
++    if (auto *pages = findChild<QStackedWidget *>(QStringLiteral("informationPages"))) {
++        auto *view = container->view();
++        auto updatePage = [view, pages] {
++            pages->setCurrentIndex(view->galleryVisible() && view->itemsCount() == 0 ? 1 : 0);
++        };
++        connect(view, &DolphinView::presentationChanged, this, updatePage);
++        connect(view, &DolphinView::itemCountChanged, this, updatePage);
++        updatePage();
++    }
++#endif
+     connect(container, &DolphinViewContainer::showFilterBarChanged, this, &DolphinMainWindow::updateFilterBarAction);
+     connect(container, &DolphinViewContainer::writeStateChanged, this, &DolphinMainWindow::slotWriteStateChanged);
+     slotWriteStateChanged(container->view()->isFolderWritable());
+diff --git a/src/dolphinnavigatorswidgetaction.cpp b/src/dolphinnavigatorswidgetaction.cpp
+index 184530b..639b3b3 100644
+--- a/src/dolphinnavigatorswidgetaction.cpp
++++ b/src/dolphinnavigatorswidgetaction.cpp
+@@ -6,6 +6,13 @@
+ */
+ 
+ #include "dolphinnavigatorswidgetaction.h"
++#include "finderwindowheader.h"
++#include "dolphinplacesmodelsingleton.h"
++#include <KFilePlacesModel>
++#include <QUrlQuery>
++#include <QStackedWidget>
++#include <QMenu>
++#include <KIO/Global>
+ 
+ #include "trash/dolphintrash.h"
+ 
+@@ -18,6 +25,7 @@
+ #include <KIO/CommandLauncherJob>
+ 
+ #include <QApplication>
++#include <QDir>
+ #include <QHBoxLayout>
+ #include <QPushButton>
+ #include <QStyle>
+@@ -71,7 +79,7 @@ void DolphinNavigatorsWidgetAction::adjustSpacing()
+             leadingSpacing = 0;
+         }
+     }
+-    spacing(Primary, Leading)->setMinimumWidth(leadingSpacing);
++    spacing(Primary, Leading)->setMinimumWidth(isInToolbar() ? 0 : leadingSpacing);
+     spacing(Primary, Trailing)->setFixedWidth(trailingSpacing);
+ 
+     // secondary side of m_splitter
+@@ -202,7 +210,43 @@ QWidget *DolphinNavigatorsWidgetAction::createNavigatorWidget(Side side) const
+         layout->addWidget(leadingSpacing);
+     }
+     auto urlNavigator = new DolphinUrlNavigator(navigatorWidget);
+-    layout->addWidget(urlNavigator);
++    auto *stack = new QStackedWidget(navigatorWidget);
++    stack->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
++    auto *title = new FinderHeader::FolderTitle(stack);
++    stack->addWidget(title);
++    stack->addWidget(urlNavigator);
++    layout->addWidget(stack,1);
++    auto refreshTitle = [title,urlNavigator] {
++        const QUrl url = urlNavigator->locationUrl().adjusted(QUrl::StripTrailingSlash);
++        QString name = url.fileName();
++        auto *places = DolphinPlacesModelSingleton::instance().placesModel();
++        const auto place = places->closestItem(url);
++        if (place.isValid() && places->url(place).matches(url,QUrl::StripTrailingSlash)) name=places->text(place);
++        const QString queryTitle = QUrlQuery(url).queryItemValue(QStringLiteral("title"),QUrl::FullyDecoded);
++        if (!queryTitle.isEmpty()) name=queryTitle;
++        if (name.isEmpty()) name = url.isLocalFile() ? QStringLiteral("/") : url.toDisplayString();
++        title->setTitle(name);
++        title->setToolTip(url.toDisplayString(QUrl::PreferLocalFile));
++    };
++    connect(urlNavigator,&KUrlNavigator::urlChanged,title,refreshTitle);
++    refreshTitle();
++    connect(urlNavigator,&KUrlNavigator::editableStateChanged,stack,[stack,title,urlNavigator](bool editable) {
++        stack->setCurrentWidget(editable ? static_cast<QWidget *>(urlNavigator) : title);
++    });
++    stack->setCurrentWidget(urlNavigator->isUrlEditable() ? static_cast<QWidget *>(urlNavigator) : title);
++    title->setContextMenuPolicy(Qt::CustomContextMenu);
++    connect(title,&QWidget::customContextMenuRequested,title,[title,urlNavigator](const QPoint &at) {
++        QMenu menu(title);
++        QUrl url = urlNavigator->locationUrl();
++        while (url.isValid() && !url.isEmpty()) {
++            const QString name = url.fileName().isEmpty() ? url.toDisplayString(QUrl::PreferLocalFile) : url.fileName();
++            menu.addAction(name,[urlNavigator,url] { urlNavigator->setLocationUrl(url); });
++            const QUrl parent = KIO::upUrl(url);
++            if (parent==url) break;
++            url=parent;
++        }
++        menu.exec(title->mapToGlobal(at));
++    });
+ 
+     auto emptyTrashButton = newEmptyTrashButton(urlNavigator, navigatorWidget);
+     layout->addWidget(emptyTrashButton);
+diff --git a/src/dolphinplacesmodelsingleton.cpp b/src/dolphinplacesmodelsingleton.cpp
+index 40fb930..075863b 100644
+--- a/src/dolphinplacesmodelsingleton.cpp
++++ b/src/dolphinplacesmodelsingleton.cpp
+@@ -9,6 +9,7 @@
+ #include "views/draganddrophelper.h"
+ 
+ #include <KAboutData>
++#include <KLocalizedString>
+ 
+ #include <QCoreApplication>
+ #include <QIcon>
+@@ -35,17 +36,9 @@ void DolphinPlacesModel::setPanelsLocked(bool locked)
+ 
+     m_panelsLocked = locked;
+ 
+-    if (rowCount() > 0) {
+-        int lastPlace = rowCount() - 1;
+-
+-        for (int i = 0; i < rowCount(); ++i) {
+-            if (KFilePlacesModel::groupType(index(i, 0)) != KFilePlacesModel::PlacesType) {
+-                lastPlace = i - 1;
+-                break;
+-            }
+-        }
+-
+-        Q_EMIT dataChanged(index(0, 0), index(lastPlace, 0), {KFilePlacesModel::GroupRole});
++    const auto places = groupIndexes(KFilePlacesModel::PlacesType);
++    if (!places.isEmpty()) {
++        Q_EMIT dataChanged(places.first(), places.last(), {KFilePlacesModel::GroupRole});
+     }
+ }
+ 
+@@ -84,7 +77,8 @@ QVariant DolphinPlacesModel::data(const QModelIndex &index, int role) const
+         // one from the panel title bar, one from the places view section.
+         if (!m_panelsLocked) {
+             const auto groupType = KFilePlacesModel::groupType(index);
+-            if (groupType == KFilePlacesModel::PlacesType) {
++            if (groupType == KFilePlacesModel::PlacesType
++                && KFilePlacesModel::data(index, role).toString() == i18ndc("kio6", "@item", "Places")) {
+                 return QString();
+             }
+         }
+diff --git a/src/dolphintabpage.cpp b/src/dolphintabpage.cpp
+index 6d6473d..029084b 100644
+--- a/src/dolphintabpage.cpp
++++ b/src/dolphintabpage.cpp
+@@ -322,8 +322,11 @@ QByteArray DolphinTabPage::saveState() const
+     stream << m_splitter->saveState();
+     stream << m_splitterLastPosition;
+ 
+-    if (!m_customLabel.isEmpty()) {
+-        stream << m_customLabel;
++    // Older readers stop after the label, including when it is empty.
++    stream << m_customLabel;
++    m_primaryViewContainer->view()->saveTabViewMode(stream);
++    if (m_splitViewEnabled) {
++        m_secondaryViewContainer->view()->saveTabViewMode(stream);
+     }
+ 
+     return state;
+@@ -368,23 +371,11 @@ void DolphinTabPage::restoreState(const QByteArray &state)
+         m_secondaryViewContainer->view()->restoreState(stream);
+     }
+ 
+-    stream >> m_primaryViewActive;
+-    // DolphinView::setActive(true) calls setFocus() then emits activated().
+-    // activated() is connected to slotViewActivated() which toggles
+-    // m_primaryViewActive — correct for user-initiated pane switches, but
+-    // wrong here during session restore. Disconnect to prevent the spurious toggle.
+-    disconnectViewActivatedSignals();
+-    if (m_primaryViewActive) {
+-        if (m_splitViewEnabled) {
+-            m_secondaryViewContainer->setActive(false);
+-        }
+-        m_primaryViewContainer->setActive(true);
+-    } else {
+-        Q_ASSERT(m_splitViewEnabled);
+-        m_primaryViewContainer->setActive(false);
+-        m_secondaryViewContainer->setActive(true);
++    bool primaryViewActive = true;
++    stream >> primaryViewActive;
++    if (isSplitViewEnabled && primaryViewActive != m_primaryViewActive) {
++        switchActiveView();
+     }
+-    connectViewActivatedSignals();
+ 
+     QByteArray splitterState;
+     stream >> splitterState;
+@@ -398,6 +389,13 @@ void DolphinTabPage::restoreState(const QByteArray &state)
+         stream >> tabTitle;
+         setCustomLabel(tabTitle);
+     }
++
++    if (version == 3 && !stream.atEnd()) {
++        m_primaryViewContainer->view()->restoreTabViewMode(stream);
++        if (isSplitViewEnabled) {
++            m_secondaryViewContainer->view()->restoreTabViewMode(stream);
++        }
++    }
+ }
+ 
+ void DolphinTabPage::setActive(bool active)
+@@ -422,7 +420,10 @@ void DolphinTabPage::setActive(bool active)
+ 
+ void DolphinTabPage::setCustomLabel(const QString &label)
+ {
+-    m_customLabel = label;
++    if (m_customLabel != label) {
++        m_customLabel = label;
++        Q_EMIT stateChanged();
++    }
+ }
+ 
+ QString DolphinTabPage::customLabel() const
+@@ -569,6 +570,7 @@ DolphinViewContainer *DolphinTabPage::createViewContainer(const QUrl &url) const
+ 
+     const DolphinView *view = container->view();
+     connect(view, &DolphinView::activated, this, &DolphinTabPage::slotViewActivated);
++    connect(view, &DolphinView::presentationChanged, this, &DolphinTabPage::stateChanged);
+ 
+     connect(view, &DolphinView::toggleActiveViewRequested, this, &DolphinTabPage::switchActiveView);
+ 
+diff --git a/src/dolphintabpage.h b/src/dolphintabpage.h
+index 421496c..b282a0b 100644
+--- a/src/dolphintabpage.h
++++ b/src/dolphintabpage.h
+@@ -155,6 +155,7 @@ public:
+ Q_SIGNALS:
+     void activeViewChanged(DolphinViewContainer *viewContainer);
+     void activeViewUrlChanged(const QUrl &url);
++    void stateChanged();
+ 
+ private Q_SLOTS:
+     /**
+diff --git a/src/dolphintabwidget.cpp b/src/dolphintabwidget.cpp
+index 7fbf10b..b072708 100644
+--- a/src/dolphintabwidget.cpp
++++ b/src/dolphintabwidget.cpp
+@@ -99,6 +99,7 @@ void DolphinTabWidget::readProperties(const KConfigGroup &group)
+         const QByteArray state = group.readEntry("Tab Data " % QString::number(i), QByteArray());
+         setCurrentIndex(i);
+         tabPageAt(i)->restoreState(state);
++        updateTabName(i);
+     }
+ 
+     const int index = group.readEntry("Active Tab Index", 0);
+@@ -190,6 +191,7 @@ DolphinTabPage *DolphinTabWidget::openNewTab(const QUrl &primaryUrl, const QUrl
+     tabPage->setActive(false);
+     connect(tabPage, &DolphinTabPage::activeViewChanged, this, &DolphinTabWidget::activeViewChanged);
+     connect(tabPage, &DolphinTabPage::activeViewUrlChanged, this, &DolphinTabWidget::tabUrlChanged);
++    connect(tabPage, &DolphinTabPage::stateChanged, this, &DolphinTabWidget::tabStateChanged);
+     connect(tabPage->activeViewContainer(), &DolphinViewContainer::captionChanged, this, [this, tabPage]() {
+         updateTabName(indexOf(tabPage));
+     });
+@@ -349,6 +351,7 @@ void DolphinTabWidget::restoreClosedTab(const QByteArray &state)
+ {
+     openNewActivatedTab();
+     currentTabPage()->restoreState(state);
++    updateTabName(currentIndex());
+ }
+ 
+ void DolphinTabWidget::copyToInactiveSplitView()
+diff --git a/src/dolphintabwidget.h b/src/dolphintabwidget.h
+index 5d3e84c..8a34096 100644
+--- a/src/dolphintabwidget.h
++++ b/src/dolphintabwidget.h
+@@ -99,6 +99,7 @@ Q_SIGNALS:
+      * closing a tab)
+      */
+     void tabCountChanged(int count);
++    void tabStateChanged();
+ 
+     /**
+      * Is emitted when a tab has been closed.
+diff --git a/src/dolphinui.rc b/src/dolphinui.rc
+index 395436d..daaf942 100644
+--- a/src/dolphinui.rc
++++ b/src/dolphinui.rc
+@@ -66,6 +66,13 @@
+             </Menu>
+         </Menu>
+         <Menu name="go">
++            <Action name="finder_go_recents" />
++            <Action name="finder_go_desktop" />
++            <Action name="finder_go_documents" />
++            <Action name="finder_go_downloads" />
++            <Action name="go_finder_applications" />
++            <Action name="finder_go_to_folder" />
++            <Separator/>
+             <Action name="bookmarks" />
+             <Action name="closed_tabs" />
+         </Menu>
+diff --git a/src/dolphinuiforphones.rc b/src/dolphinuiforphones.rc
+index 3a9e89c..5e1bb13 100644
+--- a/src/dolphinuiforphones.rc
++++ b/src/dolphinuiforphones.rc
+@@ -66,6 +66,8 @@
+             </Menu>
+         </Menu>
+         <Menu name="go">
++            <Action name="go_finder_applications" />
++            <Separator/>
+             <Action name="bookmarks" />
+             <Action name="closed_tabs" />
+         </Menu>
+diff --git a/src/dolphinviewcontainer.cpp b/src/dolphinviewcontainer.cpp
+index 2834d28..d724b94 100644
+--- a/src/dolphinviewcontainer.cpp
++++ b/src/dolphinviewcontainer.cpp
+@@ -26,11 +26,13 @@
+ #include <KApplicationTrader>
+ #include <KFileItemActions>
+ #include <KFilePlacesModel>
++#include <KIO/ApplicationLauncherJob>
+ #include <KIO/JobUiDelegateFactory>
+ #include <KIO/MkpathJob>
+ #include <KIO/OpenUrlJob>
+ #include <KLocalizedString>
+ #include <KProtocolManager>
++#include <KService>
+ #include <KShell>
+ #include <kio_version.h>
+ 
+@@ -606,6 +608,10 @@ QString DolphinViewContainer::caption() const
+         return placesModel->text(url_index);
+     }
+ 
++    if (url().scheme() == QLatin1String("finderapps")) {
++        return i18nc("@title:window", "Applications");
++    }
++
+     if (!url().isLocalFile()) {
+         QUrl adjustedUrl = url().adjusted(QUrl::StripTrailingSlash);
+         QString caption;
+@@ -762,6 +768,20 @@ void DolphinViewContainer::slotItemActivated(const KFileItem &item)
+     // results in an active view.
+     m_view->setActive(true);
+ 
++    if (item.url().scheme() == QLatin1String("finderapps") && !item.isDir()) {
++        const auto service = KService::serviceByStorageId(item.url().fileName());
++        if (!service || !service->isApplication() || service->noDisplay() || !service->showInCurrentDesktop()) {
++            showErrorMessage(i18nc("@info", "This application is no longer available."));
++            return;
++        }
++
++        auto *job = new KIO::ApplicationLauncherJob(service, this);
++        job->setUiDelegate(KIO::createDefaultJobUiDelegate(KJobUiDelegate::AutoWarningHandlingEnabled, this));
++        connect(job, &KJob::finished, this, &DolphinViewContainer::slotOpenUrlFinished);
++        job->start();
++        return;
++    }
++
+     const QUrl &url = DolphinView::openItemAsFolderUrl(item, GeneralSettings::browseThroughArchives());
+     if (!url.isEmpty()) {
+         const auto modifiers = QGuiApplication::keyboardModifiers();
+@@ -836,13 +856,20 @@ void DolphinViewContainer::slotItemsActivated(const KFileItemList &items)
+ {
+     Q_ASSERT(items.count() >= 2);
+ 
++    if (m_view->url().scheme() == QLatin1String("finderapps")) {
++        for (const KFileItem &item : items) {
++            slotItemActivated(item);
++        }
++        return;
++    }
++
+     KFileItemActions fileItemActions(this);
+     fileItemActions.runPreferredApplications(items);
+ }
+ 
+ void DolphinViewContainer::showItemInfo(const KFileItem &item)
+ {
+-    if (item.isNull()) {
++    if (item.isNull() || item.url().scheme() == QLatin1String("finderapps")) {
+         m_statusBar->setHoveredItemText(QString());
+     } else {
+         m_statusBar->setHoveredItemText(item.getStatusBarInfo());
+diff --git a/src/finderappicons.h b/src/finderappicons.h
+new file mode 100644
+index 0000000..a62909a
+--- /dev/null
++++ b/src/finderappicons.h
+@@ -0,0 +1,51 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++#pragma once
++
++#include <KFileItem>
++#include <QFileInfo>
++#include <QHash>
++#include <QIcon>
++
++namespace FinderApps
++{
++inline QString iconName(const KFileItem &item)
++{
++    const QString original = item.iconName();
++    const QUrl url = item.url();
++    if (url.scheme() != QLatin1StringView("applications") && url.scheme() != QLatin1StringView("programs")) {
++        return original;
++    }
++
++    QString preferred;
++    if (item.isDir()) {
++        QString category = original;
++        if (category.endsWith(QLatin1StringView("-symbolic"))) {
++            category.chop(9);
++        }
++        static const QHash<QString, QString> folders{
++            {QStringLiteral("applications-development"), QStringLiteral("folder-development")},
++            {QStringLiteral("applications-education"), QStringLiteral("folder-book")},
++            {QStringLiteral("applications-games"), QStringLiteral("folder-games")},
++            {QStringLiteral("applications-graphics"), QStringLiteral("folder-pictures")},
++            {QStringLiteral("applications-internet"), QStringLiteral("folder-network")},
++            {QStringLiteral("applications-multimedia"), QStringLiteral("folder-music")},
++            {QStringLiteral("applications-office"), QStringLiteral("folder-documents")},
++            {QStringLiteral("applications-science"), QStringLiteral("folder-calculate")},
++            {QStringLiteral("applications-wine"), QStringLiteral("folder-wine")},
++            {QStringLiteral("system-help"), QStringLiteral("folder-book")},
++        };
++        preferred = folders.value(category, QStringLiteral("folder-blue"));
++    } else {
++        static const QHash<QString, QString> appIcons{
++            {QStringLiteral("com.rtosta.zapzap"), QStringLiteral("tahoe-messages")},
++            {QStringLiteral("dev.vencord.Vesktop"), QStringLiteral("discord")},
++            {QStringLiteral("org.kde.konsole"), QStringLiteral("utilities-terminal")},
++            {QStringLiteral("org.kde.kcalc"), QStringLiteral("accessories-calculator")},
++            {QStringLiteral("org.kde.gwenview"), QStringLiteral("gwenview")},
++            {QStringLiteral("org.gnome.Calendar"), QStringLiteral("calendar")},
++        };
++        preferred = appIcons.value(QFileInfo(url.fileName()).completeBaseName());
++    }
++    return !preferred.isEmpty() && QIcon::hasThemeIcon(preferred) ? preferred : original;
++}
++}
+diff --git a/src/findersharingandtags.h b/src/findersharingandtags.h
+new file mode 100644
+index 0000000..d9f2e3b
+--- /dev/null
++++ b/src/findersharingandtags.h
+@@ -0,0 +1,187 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#pragma once
++
++#include "dolphinmainwindow.h"
++#include "dolphinplacesmodelsingleton.h"
++#include "dolphinviewcontainer.h"
++#include "findertagcolors.h"
++#include "views/dolphinview.h"
++
++#include <KAbstractFileItemActionPlugin>
++#include <KActionCollection>
++#include <KActionMenu>
++#include <KDirNotify>
++#include <KFileItemListProperties>
++#include <KFileMetaData/UserMetaData>
++#include <KLocalizedString>
++#include <KPluginFactory>
++#include <KPluginMetaData>
++#include <KUrlMimeData>
++#include <QApplication>
++#include <QClipboard>
++#include <QDir>
++#include <QFileInfo>
++#include <QHash>
++#include <QMenu>
++#include <QMimeData>
++#include <QPainter>
++#include <QUrlQuery>
++
++namespace FinderActions
++{
++inline QMenu *toolbarMenu(DolphinMainWindow *window, const QString &name, const QString &title, const QString &icon)
++{
++    auto *action = new KActionMenu(QIcon::fromTheme(icon), title, window);
++    action->setPopupMode(QToolButton::InstantPopup);
++    window->actionCollection()->addAction(name, action);
++    return action->menu();
++}
++
++inline void installShare(DolphinMainWindow *window)
++{
++    auto *menu = toolbarMenu(window, QStringLiteral("finder_share"), i18n("Share"), QStringLiteral("document-share"));
++    QObject::connect(menu, &QMenu::aboutToShow, window, [window, menu, plugin = static_cast<KAbstractFileItemActionPlugin *>(nullptr), lookedUp = false]() mutable {
++        menu->clear();
++        auto *container = window->activeViewContainer();
++        if (!container) {
++            return;
++        }
++        auto items = container->view()->selectedItems();
++        if (items.isEmpty() && !container->rootItem().isNull()) {
++            items << container->rootItem();
++        }
++        if (items.isEmpty()) {
++            menu->addAction(i18n("Select a file or folder to share"))->setEnabled(false);
++            return;
++        }
++        const auto urls = items.urlList();
++        menu->addAction(QIcon::fromTheme(QStringLiteral("edit-copy")), i18np("Copy Item", "Copy Items", urls.size()), window, [urls] {
++            auto *mime = new QMimeData;
++            KUrlMimeData::setUrls(urls, urls, mime);
++            KUrlMimeData::exportUrlsToPortal(mime);
++            QApplication::clipboard()->setMimeData(mime);
++        });
++        menu->addAction(i18np("Copy Location", "Copy Locations", urls.size()), window, [urls] {
++            QStringList locations;
++            for (const auto &url : urls) {
++                locations << (url.isLocalFile() ? QDir::toNativeSeparators(url.toLocalFile()) : url.toDisplayString(QUrl::RemovePassword));
++            }
++            QApplication::clipboard()->setText(locations.join(QLatin1Char('\n')));
++        });
++
++        if (!lookedUp) {
++            lookedUp = true;
++            const auto metadata = KPluginMetaData::findPluginById(QStringLiteral("kf6/kfileitemaction"), QStringLiteral("sharefileitemaction"));
++            if (metadata.isValid()) {
++                plugin = KPluginFactory::instantiatePlugin<KAbstractFileItemActionPlugin>(metadata, window).plugin;
++            }
++            if (plugin) {
++                QObject::connect(plugin, &KAbstractFileItemActionPlugin::error, window, [window](const QString &message) {
++                    if (auto *view = window->activeViewContainer()) {
++                        view->showMessage(message, KMessageWidget::Error);
++                    }
++                });
++            }
++        }
++        if (plugin) {
++            // The plugin uses its destinations menu during destruction. Give both
++            // the window as parent so the destinations outlive the plugin.
++            const auto actions = plugin->actions(KFileItemListProperties(items), window);
++            for (auto *action : actions) {
++                // Keep Purpose's actions and ownership so it handles destination configuration and delivery.
++                if (auto *destinations = action->menu(); destinations && !destinations->isEmpty()) {
++                    menu->addSeparator();
++                    menu->addActions(destinations->actions());
++                } else if (!action->menu()) {
++                    menu->addAction(action);
++                }
++            }
++        }
++    });
++}
++
++inline void changeTag(DolphinMainWindow *window, const QStringList &paths, const QString &tag, bool add)
++{
++    QList<QUrl> changed;
++    QStringList failures;
++    for (const auto &path : paths) {
++        KFileMetaData::UserMetaData metadata(path);
++        auto tags = metadata.tags();
++        if (tags.contains(tag) == add) {
++            continue;
++        }
++        if (add) {
++            tags.append(tag);
++        } else {
++            tags.removeAll(tag);
++        }
++        if (metadata.setTags(tags) == KFileMetaData::UserMetaData::NoError) {
++            changed << QUrl::fromLocalFile(path);
++        } else {
++            failures << path;
++        }
++    }
++    if (!changed.isEmpty()) {
++        org::kde::KDirNotify::emitFilesChanged(changed);
++        auto *places = DolphinPlacesModelSingleton::instance().placesModel();
++        for (int row = 0; row < places->rowCount(); ++row) {
++            const auto url = places->url(places->index(row, 0));
++            if (url.scheme() == QLatin1String("smartfolders")
++                && (url.path() == QLatin1String("/tags") || QUrlQuery(url).queryItemValue(QStringLiteral("tag"), QUrl::FullyDecoded) == tag)) {
++                org::kde::KDirNotify::emitFilesAdded(url);
++            }
++        }
++    }
++    if (!failures.isEmpty() && window->activeViewContainer()) {
++        window->activeViewContainer()->showMessage(i18n("Could not change tags on %1", failures.join(QLatin1String(", "))).toHtmlEscaped(), KMessageWidget::Error);
++    }
++}
++
++inline void installTags(DolphinMainWindow *window)
++{
++    auto *menu = toolbarMenu(window, QStringLiteral("finder_tags"), i18n("Tags"), QStringLiteral("tag"));
++    QObject::connect(menu, &QMenu::aboutToShow, window, [window, menu] {
++        menu->clear();
++        auto *container = window->activeViewContainer();
++        const auto items = container ? container->view()->selectedItems() : KFileItemList();
++        QStringList paths;
++        QHash<QString, int> counts;
++        for (const auto &item : items) {
++            const auto url = item.url();
++            const QFileInfo info(url.toLocalFile());
++            if (!url.isLocalFile() || info.isSymLink() || (!info.isDir() && !info.isFile())) {
++                menu->addAction(i18n("Select local files or folders to tag"))->setEnabled(false);
++                return;
++            }
++            const auto path = info.absoluteFilePath();
++            paths << path;
++            const auto tags = KFileMetaData::UserMetaData(path).tags();
++            for (const auto &tag : tags) {
++                ++counts[tag];
++            }
++        }
++        if (paths.isEmpty()) {
++            menu->addAction(i18n("Select files or folders to tag"))->setEnabled(false);
++        }
++        for (const auto &color : FinderTags::palette) {
++            const QString name = QString::fromLatin1(color.name);
++            const int count = counts.value(name);
++            const bool all = !paths.isEmpty() && count == paths.size();
++            QPixmap dot(32, 32);
++            dot.setDevicePixelRatio(2);
++            dot.fill(Qt::transparent);
++            QPainter painter(&dot);
++            painter.setRenderHint(QPainter::Antialiasing);
++            painter.setPen(Qt::NoPen);
++            painter.setBrush(QColor::fromRgb(color.color));
++            painter.drawEllipse(QRectF(2, 2, 12, 12));
++            painter.end();
++            const QString label = count && !all ? i18n("%1 (some selected)", name) : name;
++            auto *choice = menu->addAction(QIcon(dot), label, window, [window, paths, name, all] { changeTag(window, paths, name, !all); });
++            choice->setCheckable(true);
++            choice->setChecked(all);
++            choice->setEnabled(!paths.isEmpty());
++        }
++    });
++}
++}
+diff --git a/src/findertagcolors.h b/src/findertagcolors.h
+new file mode 100644
+index 0000000..0b10dca
+--- /dev/null
++++ b/src/findertagcolors.h
+@@ -0,0 +1,50 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++#pragma once
++
++#include <QColor>
++#include <QPainter>
++#include <QVariant>
++#include <QStringView>
++
++namespace FinderTags
++{
++struct ColorTag {
++    const char *name;
++    QRgb color;
++};
++
++inline constexpr ColorTag palette[] = {
++    {"Red", 0xffff453a}, {"Orange", 0xffff9f0a}, {"Yellow", 0xffffd60a},
++    {"Green", 0xff30d158}, {"Blue", 0xff0a84ff}, {"Purple", 0xffbf5af2},
++    {"Gray", 0xff8e8e93},
++};
++
++inline QColor colorForTag(QStringView name)
++{
++    for (const auto &tag : palette) {
++        if (name.compare(QLatin1StringView(tag.name), Qt::CaseInsensitive) == 0) {
++            return QColor::fromRgb(tag.color);
++        }
++    }
++    if (name.compare(QLatin1StringView("Grey"), Qt::CaseInsensitive) == 0) {
++        return QColor::fromRgb(palette[6].color);
++    }
++    return {};
++}
++
++inline void paintDots(QPainter *painter, const QRectF &bounds, const QVariantList &colors, Qt::LayoutDirection direction, const QColor &outline)
++{
++    const qreal radius = qBound(2.5, bounds.height() * 0.085, 5.0);
++    const bool rtl = direction == Qt::RightToLeft;
++    const qreal advance = (rtl ? 1 : -1) * (2 * radius - 0.6);
++    const qreal start = rtl ? bounds.left() + radius : bounds.right() - radius;
++    painter->save();
++    painter->setRenderHint(QPainter::Antialiasing);
++    painter->setPen(QPen(outline, 1.15));
++    for (qsizetype index = colors.size(); index-- > 0;) {
++        painter->setBrush(colors[index].value<QColor>());
++        painter->drawEllipse(QPointF(start + advance * index, bounds.bottom() - radius), radius, radius);
++    }
++    painter->restore();
++}
++}
+diff --git a/src/finderwindowheader.h b/src/finderwindowheader.h
+new file mode 100644
+index 0000000..67ff99b
+--- /dev/null
++++ b/src/finderwindowheader.h
+@@ -0,0 +1,590 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++#pragma once
++
++#include <QAbstractButton>
++#include <QAction>
++#include <QLabel>
++#include <QFontInfo>
++#include <QVariantAnimation>
++#include <QStyle>
++#include <KConfigGroup>
++#include <KSharedConfig>
++#include <QApplication>
++#include <QDockWidget>
++#include <QMainWindow>
++#include <QHBoxLayout>
++#include <QMouseEvent>
++#include <QPainter>
++#include <QPainterPath>
++#include <QPointer>
++#include <QTimer>
++#include <QToolBar>
++#include <QToolButton>
++#include <QWindow>
++
++#include <functional>
++
++namespace FinderHeader
++{
++inline void zoom(QWidget *window)
++{
++    window->setWindowState(window->windowState() ^ Qt::WindowMaximized);
++}
++
++// The decoration handles the exterior edges. These small targets also accept
++// a drag started just inside a rounded corner, over the client content.
++class ResizeCorner final : public QWidget
++{
++public:
++    ResizeCorner(QWidget *owner, Qt::Edges edges) : QWidget(owner), edges(edges)
++    {
++        setFixedSize(15, 15);
++        setCursor((edges.testFlag(Qt::LeftEdge) == edges.testFlag(Qt::TopEdge))
++                      ? Qt::SizeFDiagCursor : Qt::SizeBDiagCursor);
++        setFocusPolicy(Qt::NoFocus);
++        owner->installEventFilter(this);
++        position();
++    }
++protected:
++    bool eventFilter(QObject *object, QEvent *event) override
++    {
++        if (object == parentWidget() && (event->type() == QEvent::Resize ||
++            event->type() == QEvent::Show || event->type() == QEvent::WindowStateChange)) {
++            position();
++        }
++        return false;
++    }
++    void mousePressEvent(QMouseEvent *event) override
++    {
++        if (event->button() == Qt::LeftButton && window()->windowHandle() &&
++            window()->windowHandle()->startSystemResize(edges)) {
++            event->accept();
++            return;
++        }
++        QWidget::mousePressEvent(event);
++    }
++private:
++    Qt::Edges edges;
++    void position()
++    {
++        auto *owner = parentWidget();
++        setVisible(!owner->isFullScreen() && !owner->isMaximized());
++        move(edges.testFlag(Qt::LeftEdge) ? 0 : owner->width() - width(),
++             edges.testFlag(Qt::TopEdge) ? 0 : owner->height() - height());
++        raise();
++    }
++};
++
++// Keep the full twenty-point target clickable around each smaller painted disc.
++class TrafficLight final : public QAbstractButton
++{
++public:
++    enum Kind { Close, Minimize, FullScreen };
++    TrafficLight(Kind kind, QWidget *parent) : QAbstractButton(parent), kind(kind)
++    {
++        setFixedSize(23, 40);
++        const QString label = kind == Close ? tr("Close") : kind == Minimize ? tr("Minimize") : tr("Full Screen");
++        setAccessibleName(label);
++        setToolTip(label);
++        setFocusPolicy(Qt::ClickFocus);
++        connect(this, &QAbstractButton::clicked, this, [this] {
++            QWidget *win = window();
++            switch (this->kind) {
++            case Close: win->close(); break;
++            case Minimize: win->showMinimized(); break;
++            case FullScreen:
++                if (QApplication::keyboardModifiers().testFlag(Qt::AltModifier)) zoom(win);
++                else win->setWindowState(win->windowState() ^ Qt::WindowFullScreen);
++                break;
++            }
++        });
++    }
++protected:
++    void paintEvent(QPaintEvent *) override
++    {
++        QPainter p(this);
++        p.setRenderHint(QPainter::Antialiasing);
++        p.translate(width() / 2, height() / 2.);
++        const bool hovered = parentWidget()->underMouse();
++        const QColor colors[] = { QColor("#fe5c60"), QColor("#fac800"), QColor("#35c759") };
++        const bool dark = palette().color(QPalette::Window).lightnessF() < .5;
++        const QColor inactive = dark ? QColor("#77777b") : QColor("#acaeb1");
++        QColor fill = window()->isActiveWindow() || hovered ? colors[kind] : inactive;
++        if (isDown()) fill = fill.darker(117);
++        p.setBrush(fill);
++        p.setPen(QPen(QColor(0,0,0,32), .65));
++        p.drawEllipse(QPointF(0,0), 7, 7);
++        if (!hovered) return;
++        p.scale(1.12, 1.12);
++        p.setPen(QPen(QColor(35,28,30,196), 1.1, Qt::SolidLine, Qt::RoundCap));
++        if (kind == Close) {
++            p.drawLine(QPointF(-2.2,-2.2),QPointF(2.2,2.2));
++            p.drawLine(QPointF(-2.2,2.2),QPointF(2.2,-2.2));
++        } else if (kind == Minimize) {
++            p.drawLine(QPointF(-3,0),QPointF(3,0));
++        } else {
++            p.setBrush(p.pen().color());
++            p.setPen(Qt::NoPen);
++            p.drawPolygon(QPolygonF{QPointF(-3,-3),QPointF(1,-3),QPointF(-3,1)});
++            p.drawPolygon(QPolygonF{QPointF(3,3),QPointF(-1,3),QPointF(3,-1)});
++        }
++    }
++private:
++    Kind kind;
++};
++
++enum class Symbol { Back, Forward, Sidebar, Search, Group, Gallery, Share, Tags, More };
++
++// Logical coordinates match the space occupied by the glyph in the toolbar.
++inline void drawGroupGlyph(QPainter &p, const QColor &ink)
++{
++    p.setBrush(Qt::NoBrush);
++    p.setPen(QPen(ink, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
++    for (qreal y : {2., 10.}) {
++        p.drawLine(QPointF(1, y), QPointF(16, y));
++        for (qreal x : {1., 6.8, 12.6})
++            p.drawRoundedRect(QRectF(x, y+2.7, 3.5, 3.3), .8, .8);
++    }
++    p.setPen(QPen(ink, 1.65, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
++    p.drawPolyline(QPolygonF{QPointF(21, 7.5), QPointF(24.5, 11), QPointF(28, 7.5)});
++}
++
++inline void drawGalleryGlyph(QPainter &p, const QColor &ink)
++{
++    p.setPen(QPen(ink, 1.55));
++    p.setBrush(Qt::NoBrush);
++    p.drawRoundedRect(QRectF(1.3, 3., 14.8, 8.2), 1.7, 1.7);
++    p.setBrush(ink);
++    p.setPen(Qt::NoPen);
++    for (int i=0; i<5; ++i)
++        p.drawRoundedRect(QRectF(2+i*3, 13., 2, 2.4), .4, .4);
++}
++
++inline QIcon toolbarIcon(const QColor &ink, Symbol symbol)
++{
++    const int width = symbol == Symbol::Group ? 34 : 24;
++    QPixmap image(width * 2, 48);
++    image.setDevicePixelRatio(2);
++    image.fill(Qt::transparent);
++    QPainter p(&image);
++    p.setRenderHint(QPainter::Antialiasing);
++    p.setPen(QPen(ink,1.65,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
++    switch (symbol) {
++    case Symbol::Back:
++        p.setPen(QPen(ink,2.05,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
++        p.drawPolyline(QPolygonF{QPointF(14.5,5),QPointF(7.5,12),QPointF(14.5,19)});
++        break;
++    case Symbol::Forward:
++        p.setPen(QPen(ink,2.05,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
++        p.drawPolyline(QPolygonF{QPointF(9.5,5),QPointF(16.5,12),QPointF(9.5,19)});
++        break;
++    case Symbol::Search:
++        p.drawEllipse(QRectF(4,3.5,11.5,11.5));
++        p.drawLine(QPointF(14,13.5),QPointF(19.5,19));
++        break;
++    case Symbol::Sidebar:
++        p.drawRoundedRect(QRectF(2.5,5,19,14),3,3);
++        p.drawLine(QPointF(9.5,6),QPointF(9.5,18));
++        break;
++    case Symbol::Group:
++        p.translate(2, 2);
++        drawGroupGlyph(p, ink);
++        break;
++    case Symbol::Gallery:
++        p.translate(3, 3);
++        drawGalleryGlyph(p, ink);
++        break;
++    case Symbol::Share: {
++        QPainterPath tray;
++        tray.moveTo(8,9); tray.lineTo(5,9); tray.lineTo(5,20); tray.lineTo(19,20);
++        tray.lineTo(19,9); tray.lineTo(16,9);
++        p.drawPath(tray);
++        p.drawLine(QPointF(12,14),QPointF(12,2));
++        p.drawPolyline(QPolygonF{QPointF(8,6),QPointF(12,2),QPointF(16,6)});
++        break;
++    }
++    case Symbol::Tags:
++        p.drawPolygon(QPolygonF{QPointF(3,12),QPointF(13,2.8),QPointF(20.5,2.8),
++                                QPointF(20.5,10.5),QPointF(10.6,20.5)});
++        p.setPen(Qt::NoPen); p.setBrush(ink); p.drawEllipse(QPointF(17,6.5),1.15,1.15);
++        break;
++    case Symbol::More:
++        p.setPen(Qt::NoPen); p.setBrush(ink);
++        for (qreal x : {5.0,12.0,19.0}) p.drawEllipse(QPointF(x,12),1.65,1.65);
++        break;
++    }
++    return QIcon(image);
++}
++
++// Leave input, shortcuts, menus and accessibility with the native QToolButton.
++// Painting at the destination size also avoids KToolBar fitting Group into a square icon.
++class ViewControlPaint final : public QObject
++{
++public:
++    ViewControlPaint(QToolButton *button, int index, bool groupMenu)
++        : QObject(button), button(button), index(index), groupMenu(groupMenu)
++    {
++        button->installEventFilter(this);
++    }
++
++protected:
++    bool eventFilter(QObject *, QEvent *event) override
++    {
++        if (event->type() != QEvent::Paint) return false;
++
++        const bool dark = qApp->palette().color(QPalette::Window).lightnessF() < .5;
++        const QColor ink = dark ? QColor("#dddde0") : QColor("#444449");
++        const QRectF box(button->rect());
++        const qreal radius = box.height()/2;
++        const bool first = groupMenu || index == 0;
++        const bool last = groupMenu || index == 3;
++        QPainter p(button);
++        p.setRenderHint(QPainter::Antialiasing);
++        p.setPen(Qt::NoPen);
++        p.setPen(QPen(dark ? QColor("#414143") : QColor("#dedee1"), 1));
++        p.setBrush(dark ? QColor("#282829") : QColor("#f8f8fa"));
++        // Extend joined ends outside this widget's clip to form one continuous capsule.
++        p.drawRoundedRect(box.adjusted(first ? .5 : -radius, .5, last ? -.5 : radius, -.5), radius, radius);
++        p.setPen(Qt::NoPen);
++
++        if (button->isChecked() || button->isDown() || (button->isEnabled() && button->underMouse())) {
++            const bool selected = button->isChecked() || button->isDown();
++            p.setBrush(selected ? (dark ? QColor("#49494b") : QColor("#dedee3"))
++                                : (dark ? QColor("#38383a") : QColor("#e7e7eb")));
++            const QRectF highlight = box.adjusted(2.5, 3, -2.5, -3);
++            p.drawRoundedRect(highlight, highlight.height()/2, highlight.height()/2);
++        }
++        if (!groupMenu && index > 0) {
++            p.setPen(QPen(dark ? QColor(255,255,255,20) : QColor(0,0,0,18), 1));
++            p.drawLine(QPointF(.5, 8), QPointF(.5, box.height()-8));
++        }
++        if (button->hasFocus() && button->focusPolicy() != Qt::NoFocus &&
++            button->testAttribute(Qt::WA_KeyboardFocusChange)) {
++            p.setBrush(Qt::NoBrush);
++            p.setPen(QPen(button->palette().color(QPalette::Highlight), 1.5));
++            p.drawRoundedRect(box.adjusted(1,1,-1,-1), radius-1, radius-1);
++        }
++        if (groupMenu || index == 3) {
++            if (!button->isEnabled()) p.setOpacity(.45);
++            const QSizeF glyph = groupMenu ? QSizeF(29,18) : QSizeF(18,18);
++            p.translate(box.center() - QPointF(glyph.width()/2, glyph.height()/2));
++            if (groupMenu) drawGroupGlyph(p, ink);
++            else drawGalleryGlyph(p, ink);
++        } else {
++            const QRect iconRect((button->width()-18)/2, (button->height()-18)/2, 18, 18);
++            button->icon().paint(&p, iconRect, Qt::AlignCenter,
++                                 button->isEnabled() ? QIcon::Normal : QIcon::Disabled);
++        }
++        return true;
++    }
++private:
++    QToolButton *button;
++    int index;
++    bool groupMenu;
++};
++
++class WindowTools final : public QWidget
++{
++public:
++    WindowTools(QWidget *panel, QAction *toggle, QWidget *parent) : QWidget(parent), panel(panel)
++    {
++        setFixedHeight(52);
++        auto *row = new QHBoxLayout(this);
++        row->setContentsMargins(15,0,8,0);
++        row->setSpacing(0);
++        auto *lights = new QWidget(this);
++        auto *buttons = new QHBoxLayout(lights);
++        buttons->setContentsMargins(0,0,0,0);
++        buttons->setSpacing(0);
++        for (auto kind : {TrafficLight::Close, TrafficLight::Minimize, TrafficLight::FullScreen})
++            buttons->addWidget(new TrafficLight(kind,lights));
++        lights->installEventFilter(this);
++        row->addWidget(lights);
++        row->addStretch();
++        sidebar = new QToolButton(this);
++        sidebar->setDefaultAction(toggle);
++        sidebar->setAutoRaise(true);
++        sidebar->setStyleSheet(QStringLiteral("QToolButton {background:transparent; border:0; padding:3px; border-radius:6px;}"
++                                           "QToolButton:hover {background:rgba(128,128,128,40);}"));
++        sidebar->setToolTip(tr("Show or hide sidebar"));
++        sidebar->setIconSize(QSize(17,17));
++        row->addWidget(sidebar);
++        connect(toggle, &QAction::triggered, this, [this] { slidePlaces(); });
++        connect(&slide, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
++            if (slide.state() == QAbstractAnimation::Running) paintSlide(v.toInt());
++        });
++        connect(&slide, &QVariantAnimation::finished, this, &WindowTools::finishSlide);
++        panel->installEventFilter(this);
++        // A fixed header width would otherwise stop QMainWindow reducing
++        // the Places dock at narrow Finder sizes. Listen for outer resizes.
++        if (window()) window()->installEventFilter(this);
++        updateWidth();
++    }
++    void setMaterial(const QColor &color, const QColor &base, const QColor &ink)
++    {
++        material=color;
++        background=base;
++        sidebar->defaultAction()->setIcon(toolbarIcon(ink,Symbol::Sidebar));
++        update();
++    }
++protected:
++    void paintEvent(QPaintEvent *) override
++    {
++        QPainter p(this);
++        p.fillRect(rect(), background);
++        if (reveal < 0 && !panel->isVisibleTo(window())) return;
++        if (reveal >= 0) p.setClipRect(0,0,reveal,height());
++        p.setRenderHint(QPainter::Antialiasing);
++        p.setPen(Qt::NoPen);
++        p.setBrush(material);
++        p.drawRoundedRect(QRectF(5, 5, width()-7, height()+16), 16, 16);
++    }
++    bool eventFilter(QObject *object, QEvent *event) override
++    {
++        if (reveal >= 0 && object == movingContent && (event->type() == QEvent::Move || event->type() == QEvent::Resize)) {
++            alignContent();
++        }
++        if (object == panel && (event->type()==QEvent::Resize || event->type()==QEvent::Show || event->type()==QEvent::Hide))
++            updateWidth();
++        if (object == window() && event->type() == QEvent::Resize) {
++            finishSlide();
++            QTimer::singleShot(0, this, [this] { updateWidth(); });
++        }
++        if (object != panel && (event->type()==QEvent::Enter || event->type()==QEvent::Leave))
++            for (auto *button : findChildren<QAbstractButton *>()) button->update();
++        return false;
++    }
++    void mousePressEvent(QMouseEvent *e) override
++    {
++        if (e->button() == Qt::LeftButton && window()->windowHandle()) window()->windowHandle()->startSystemMove();
++    }
++    void mouseDoubleClickEvent(QMouseEvent *e) override
++    {
++        if (e->button()==Qt::LeftButton) zoom(window());
++    }
++private:
++    QWidget *panel;
++    QToolButton *sidebar;
++    QColor material, background;
++    int preferredSidebarWidth = 0;
++    bool compactLimitActive = false;
++    bool updatingWidth = false;
++
++    QVariantAnimation slide;
++    QLabel *strip = nullptr;
++    QPointer<QWidget> movingContent;
++    QRegion savedMask;
++    bool aligning = false;
++    int reveal = -1;
++
++    void finishSlide()
++    {
++        if (reveal < 0) return;
++        slide.stop();
++        reveal = -1;
++        if (movingContent) movingContent->removeEventFilter(this);
++        movingContent.clear();
++        panel->setMask(savedMask);
++        strip->hide();
++        strip->clear();
++        updateWidth();
++        window()->layout()->invalidate();
++        window()->layout()->activate();
++        // Qt can cache the final layout while a reversal still has an intermediate width.
++        if (auto *main = qobject_cast<QMainWindow *>(window())) {
++            if (auto *content = main->centralWidget()) {
++                QRect area = content->geometry();
++                area.setLeft(panel->isVisibleTo(main) ? panel->width() + 1 : 0);
++                content->setGeometry(area);
++            }
++        }
++        update();
++    }
++
++    void slidePlaces()
++    {
++        auto *main = qobject_cast<QMainWindow *>(window());
++        auto *dock = qobject_cast<QDockWidget *>(panel);
++        // A second click reverses the current timeline. Rebuilding the strip here
++        // would spend another full duration retracing only a few pixels.
++        if (slide.state() == QAbstractAnimation::Running && main && dock
++            && movingContent == main->centralWidget() && !dock->isFloating()
++            && dock->width() == slide.endValue().toInt()) {
++            slide.setDirection(dock->isVisible() ? QAbstractAnimation::Forward : QAbstractAnimation::Backward);
++            alignContent();
++            return;
++        }
++        finishSlide();
++        if (!main || !dock || !main->isVisible() || !main->centralWidget()
++            || main->dockWidgetArea(dock) != Qt::LeftDockWidgetArea || dock->isFloating()
++            || main->isRightToLeft() || !main->style()->styleHint(QStyle::SH_Widget_Animate)
++            || KConfigGroup(KSharedConfig::openConfig(QStringLiteral("kdeglobals")),QStringLiteral("KDE"))
++                .readEntry("AnimationDurationFactor",1.0) <= 0) return;
++        main->layout()->activate();
++        const bool opening = dock->isVisible();
++        const int width = dock->width();
++        auto *content = main->centralWidget();
++        if (width < 1 || (opening ? content->x() - width - 1 : content->x()) != 0) return;
++        if (!strip) {
++            strip = new QLabel(main);
++            strip->setObjectName(QStringLiteral("finderPlacesSlide"));
++            strip->setAttribute(Qt::WA_TransparentForMouseEvents);
++            strip->setAlignment(Qt::AlignRight | Qt::AlignTop);
++        }
++        strip->setPixmap(dock->grab());
++        // QMainWindow reserves the full dock width as soon as it opens.
++        // Clip the original while the strip slides, keeping the file view live.
++        savedMask = panel->mask();
++        panel->setMask(QRegion(-2,-2,1,1));
++        movingContent = content;
++        content->installEventFilter(this);
++        strip->raise();
++        strip->show();
++        slide.setDuration(235);
++        slide.setEasingCurve(QEasingCurve::InOutSine);
++        slide.setStartValue(0);
++        slide.setEndValue(width);
++        slide.setDirection(opening ? QAbstractAnimation::Forward : QAbstractAnimation::Backward);
++        slide.start();
++        paintSlide(slide.currentValue().toInt());
++    }
++
++    void paintSlide(int x)
++    {
++        reveal = x;
++        const int oldWidth = width();
++        updateWidth();
++        if (oldWidth != width()) window()->layout()->activate();
++        alignContent();
++        update();
++    }
++
++    void alignContent()
++    {
++        if (!movingContent || aligning) return;
++        aligning = true;
++        QRect area = movingContent->geometry();
++        area.setLeft(reveal > 0 ? reveal + 1 : 0);
++        if (area != movingContent->geometry()) movingContent->setGeometry(area);
++        strip->setGeometry(0, area.top(), reveal, area.height());
++        aligning = false;
++    }
++
++    void updateWidth()
++    {
++        if (updatingWidth) return;
++        updatingWidth = true;
++        const bool shown = panel->isVisibleTo(window());
++        // panel is already the Places QDockWidget, not its child contents.
++        auto *dock = qobject_cast<QDockWidget *>(panel);
++        // Preserve at least 200 px for the Finder toolbar and file content.
++        // At larger sizes the user-selected sidebar width is unchanged.
++        const int available = window() ? qMax(120, window()->width() - 200) : QWIDGETSIZE_MAX;
++        if (shown && dock) {
++            if (!compactLimitActive && dock->width() > available) {
++                preferredSidebarWidth = dock->width();
++                compactLimitActive = true;
++            }
++            if (compactLimitActive && available < preferredSidebarWidth) {
++                if (dock->maximumWidth() != available) dock->setMaximumWidth(available);
++            } else if (compactLimitActive) {
++                dock->setMaximumWidth(QWIDGETSIZE_MAX);
++                compactLimitActive = false;
++                const int originalWidth = preferredSidebarWidth;
++                QTimer::singleShot(0, this, [this, dock, originalWidth] {
++                    if (auto *main = qobject_cast<QMainWindow *>(window()))
++                        main->resizeDocks({dock}, {originalWidth}, Qt::Horizontal);
++                });
++            }
++        }
++        const int headerWidth = reveal >= 0 ? qMax(120, reveal) : shown ? qMax(120, qMin(panel->width(), available)) : 120;
++        if (minimumWidth() != headerWidth || maximumWidth() != headerWidth) {
++            setFixedWidth(headerWidth);
++            parentWidget()->setFixedWidth(headerWidth);
++        }
++        updatingWidth = false;
++    }
++};
++
++// Apply changes after the toolbar receives its final width from QMainWindow.
++class ToolbarResizeObserver final : public QObject
++{
++public:
++    ToolbarResizeObserver(QToolBar *toolbar, const std::function<void()> &update)
++        : QObject(toolbar)
++    {
++        timer.setSingleShot(true);
++        connect(&timer, &QTimer::timeout, this, update);
++        toolbar->installEventFilter(this);
++        timer.start(0);
++    }
++protected:
++    bool eventFilter(QObject *, QEvent *event) override
++    {
++        if (event->type() == QEvent::Resize || event->type() == QEvent::Show)
++            timer.start(0);
++        return false;
++    }
++private:
++    QTimer timer;
++};
++
++// KHamburgerMenu toggles visibility by resetting its maximum size. Restore
++// the toolbar height on layout, respecting the zero size KDE uses to hide it.
++class MoreButtonLayout final : public QObject
++{
++public:
++    MoreButtonLayout(QToolBar *bar, QToolButton *more)
++        : QObject(more), button(more)
++    {
++        bar->installEventFilter(this);
++    }
++protected:
++    bool eventFilter(QObject *, QEvent *event) override
++    {
++        if (event->type() == QEvent::LayoutRequest && button && button->maximumHeight() > 36)
++            button->setMaximumHeight(36);
++        return false;
++    }
++private:
++    QPointer<QToolButton> button;
++};
++
++class FolderTitle final : public QWidget
++{
++public:
++    explicit FolderTitle(QWidget *parent) : QWidget(parent)
++    {
++        setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);
++        QFont f = font();
++        f.setPixelSize(qMax(15, QFontInfo(f).pixelSize()));
++        f.setWeight(QFont::DemiBold);
++        setFont(f);
++    }
++    void setTitle(const QString &name)
++    {
++        title = name;
++        setAccessibleName(name);
++        setToolTip(name);
++        update();
++    }
++protected:
++    void paintEvent(QPaintEvent *) override
++    {
++        QPainter p(this);
++        p.setPen(palette().color(QPalette::WindowText));
++        const QRect area = rect().adjusted(14,0,-3,0);
++        p.drawText(area, Qt::AlignLeft | Qt::AlignVCenter,fontMetrics().elidedText(title,Qt::ElideMiddle,area.width()));
++    }
++    void mousePressEvent(QMouseEvent *e) override
++    {
++        if (e->button()==Qt::LeftButton && !e->modifiers() && window()->windowHandle())
++            window()->windowHandle()->startSystemMove();
++        else if (e->button()==Qt::LeftButton && e->modifiers().testFlag(Qt::MetaModifier))
++            Q_EMIT customContextMenuRequested(e->position().toPoint());
++    }
++    void mouseDoubleClickEvent(QMouseEvent *e) override { if (e->button()==Qt::LeftButton) zoom(window()); }
++private:
++    QString title;
++};
++}
+diff --git a/src/kitemviews/kfileitemlistview.cpp b/src/kitemviews/kfileitemlistview.cpp
+index 585a972..0ff95c5 100644
+--- a/src/kitemviews/kfileitemlistview.cpp
++++ b/src/kitemviews/kfileitemlistview.cpp
+@@ -7,6 +7,7 @@
+ #include "kfileitemlistview.h"
+ 
+ #include "kfileitemlistwidget.h"
++#include "finderappicons.h"
+ #include "kfileitemmodel.h"
+ #include "kfileitemmodelrolesupdater.h"
+ #include "private/kitemviewsutils.h"
+@@ -210,8 +211,8 @@ void KFileItemListView::initializeItemListWidget(KItemListWidget *item)
+         KFileItemModel *fileItemModel = static_cast<KFileItemModel *>(model());
+ 
+         const KFileItem fileItem = fileItemModel->fileItem(item->index());
+-        QString iconName = fileItem.iconName();
+-        if (!QIcon::hasThemeIcon(iconName)) {
++        QString iconName = FinderApps::iconName(fileItem);
++        if (!QFileInfo(iconName).isAbsolute() && !QIcon::hasThemeIcon(iconName)) {
+             QMimeDatabase mimeDb;
+             iconName = mimeDb.mimeTypeForName(fileItem.mimetype()).genericIconName();
+         }
+@@ -456,6 +457,8 @@ void KFileItemListView::applyRolesToModel()
+     }
+ 
+     fileItemModel->setRoles(roles);
++    // This private decoration is resolved with the icon; it isn't a column.
++    roles.insert("finderTagColors");
+     m_modelRolesUpdater->setRoles(roles);
+ }
+ 
+diff --git a/src/kitemviews/kfileitemlistwidget.cpp b/src/kitemviews/kfileitemlistwidget.cpp
+index ccb1819..cd72356 100644
+--- a/src/kitemviews/kfileitemlistwidget.cpp
++++ b/src/kitemviews/kfileitemlistwidget.cpp
+@@ -64,6 +64,9 @@ QString KFileItemListWidgetInformant::roleText(const QByteArray &role, const QHa
+     };
+ 
+     if (role == "size") {
++        if (values.value("url").toUrl().scheme() == QLatin1String("finderapps")) {
++            return QStringLiteral("—");
++        }
+         if (values.value("isDir").toBool()) {
+             if (!roleValue.isNull() && roleValue != -1) {
+                 // The item represents a directory.
+diff --git a/src/kitemviews/kfileitemmodel.cpp b/src/kitemviews/kfileitemmodel.cpp
+index 704d182..4e73b3a 100644
+--- a/src/kitemviews/kfileitemmodel.cpp
++++ b/src/kitemviews/kfileitemmodel.cpp
+@@ -8,6 +8,8 @@
+ 
+ #include "kfileitemmodel.h"
+ 
++#include "finderappicons.h"
++
+ #include "dolphin_contentdisplaysettings.h"
+ #include "dolphin_generalsettings.h"
+ #include "dolphindebug.h"
+@@ -558,6 +560,12 @@ QMimeData *KFileItemModel::createMimeData(const KItemSet &indexes) const
+     }
+ 
+     KUrlMimeData::setUrls(urls, mostLocalUrls, data);
++    if (urls.size() == 1 && urls.first().scheme() == QLatin1String("finderapps")) {
++        const QString id = urls.first().fileName();
++        if (id.endsWith(QLatin1String(".desktop"))) {
++            data->setData("application/x-tahoe-app-id", id.toUtf8());
++        }
++    }
+     return data;
+ }
+ 
+@@ -2211,12 +2219,12 @@ QHash<QByteArray, QVariant> KFileItemModel::retrieveData(const KFileItem &item,
+         data.insert(sharedValue("text"), item.text());
+     }
+ 
+-    if (m_requestRole[ExtensionRole] && !isDir) {
++    if (m_requestRole[ExtensionRole] && !isDir && item.url().scheme() != QLatin1String("finderapps")) {
+         // TODO KF6 use KFileItem::suffix 464722
+         data.insert(sharedValue("extension"), QFileInfo(item.name()).suffix());
+     }
+ 
+-    if (m_requestRole[SizeRole] && !isDir) {
++    if (m_requestRole[SizeRole] && !isDir && item.url().scheme() != QLatin1String("finderapps")) {
+         data.insert(sharedValue("size"), item.size());
+     }
+ 
+@@ -2314,8 +2322,8 @@ QHash<QByteArray, QVariant> KFileItemModel::retrieveData(const KFileItem &item,
+     }
+ 
+     if (item.isMimeTypeKnown()) {
+-        QString iconName = item.iconName();
+-        if (!QIcon::hasThemeIcon(iconName)) {
++        QString iconName = FinderApps::iconName(item);
++        if (!QFileInfo(iconName).isAbsolute() && !QIcon::hasThemeIcon(iconName)) {
+             QMimeType mimeType = QMimeDatabase().mimeTypeForName(item.mimetype());
+             iconName = mimeType.genericIconName();
+         }
+@@ -2466,6 +2474,9 @@ int KFileItemModel::sortRoleCompare(const ItemData *a, const ItemData *b, const
+         break;
+ 
+     case SizeRole: {
++        if (itemA.url().scheme() == QLatin1String("finderapps") && itemB.url().scheme() == QLatin1String("finderapps")) {
++            break; // Installed size is unknown. Use the normal name tie-breaker.
++        }
+         if (ContentDisplaySettings::directorySizeMode() == ContentDisplaySettings::EnumDirectorySizeMode::ContentCount && itemA.isDir()) {
+             // folders first then
+             // items A and B are folders thanks to lessThan checks
+@@ -2736,7 +2747,9 @@ QList<QPair<int, QVariant>> KFileItemModel::sizeRoleGroups() const
+         const KFileItem &item = m_itemData.at(i)->item;
+         KIO::filesize_t fileSize = !item.isNull() ? item.size() : ~0U;
+         QString newGroupValue;
+-        if (!item.isNull() && item.isDir()) {
++        if (item.url().scheme() == QLatin1String("finderapps")) {
++            newGroupValue = i18nc("@title:group Size", "Unknown");
++        } else if (!item.isNull() && item.isDir()) {
+             if (ContentDisplaySettings::directorySizeMode() == ContentDisplaySettings::EnumDirectorySizeMode::ContentCount || m_sortDirsFirst) {
+                 newGroupValue = i18nc("@title:group Size", "Folders");
+             } else {
+diff --git a/src/kitemviews/kfileitemmodelrolesupdater.cpp b/src/kitemviews/kfileitemmodelrolesupdater.cpp
+index 6f86e1b..dfa8d1d 100644
+--- a/src/kitemviews/kfileitemmodelrolesupdater.cpp
++++ b/src/kitemviews/kfileitemmodelrolesupdater.cpp
+@@ -6,13 +6,17 @@
+ 
+ #include "kfileitemmodelrolesupdater.h"
+ 
++#include "finderappicons.h"
++
+ #include "dolphindebug.h"
++#include "findertagcolors.h"
+ #include "kfileitemmodel.h"
+ #include "private/kdirectorycontentscounter.h"
+ #include "private/kpixmapmodifier.h"
+ 
+ #include <KConfig>
+ #include <KConfigGroup>
++#include <KFileMetaData/UserMetaData>
+ #include <KIO/ListJob>
+ #include <KIO/PreviewJob>
+ #include <KIconLoader>
+@@ -114,6 +118,7 @@ KFileItemModelRolesUpdater::KFileItemModelRolesUpdater(KFileItemModel *model, QO
+     m_resolvableRoles.insert("size");
+     m_resolvableRoles.insert("type");
+     m_resolvableRoles.insert("isExpandable");
++    m_resolvableRoles.insert("finderTagColors");
+ #if HAVE_BALOO
+     m_resolvableRoles += KBalooRolesProvider::instance().roles();
+ #endif
+@@ -1239,8 +1244,9 @@ bool KFileItemModelRolesUpdater::applyResolvedRoles(int index, ResolveHint hint,
+             data = rolesData(item, index);
+         }
+ 
+-        if (!item.iconName().isEmpty()) {
+-            data.insert("iconName", item.iconName());
++        const QString icon = FinderApps::iconName(item);
++        if (!icon.isEmpty()) {
++            data.insert("iconName", icon);
+         }
+ 
+         if (m_clearPreviews) {
+@@ -1359,7 +1365,7 @@ QHash<QByteArray, QVariant> KFileItemModelRolesUpdater::rolesData(const KFileIte
+         startDirectorySizeCounting(item, index);
+     }
+ 
+-    if (m_roles.contains("extension")) {
++    if (m_roles.contains("extension") && item.url().scheme() != QLatin1String("finderapps")) {
+         // TODO KF6 use KFileItem::suffix 464722
+         data.insert("extension", QFileInfo(item.name()).suffix());
+     }
+@@ -1368,6 +1374,21 @@ QHash<QByteArray, QVariant> KFileItemModelRolesUpdater::rolesData(const KFileIte
+         data.insert("type", item.mimeComment());
+     }
+ 
++    if (m_roles.contains("finderTagColors") && item.isLocalFile() && !item.isLink()) {
++        QVariantList colors;
++        const auto tags = KFileMetaData::UserMetaData(item.localPath()).tags();
++        for (const auto &tag : tags) {
++            const QColor color = FinderTags::colorForTag(tag);
++            if (color.isValid() && !colors.contains(color)) {
++                colors.append(color);
++                if (colors.size() == 3) {
++                    break;
++                }
++            }
++        }
++        data.insert("finderTagColors", colors);
++    }
++
+     QStringList overlays = item.overlays();
+     for (KOverlayIconPlugin *it : std::as_const(m_overlayIconsPlugin)) {
+         overlays.append(it->getOverlays(item.url()));
+diff --git a/src/kitemviews/kitemlistcontroller.cpp b/src/kitemviews/kitemlistcontroller.cpp
+index b1927fc..b779188 100644
+--- a/src/kitemviews/kitemlistcontroller.cpp
++++ b/src/kitemviews/kitemlistcontroller.cpp
+@@ -239,6 +239,13 @@ bool KItemListController::keyPressEvent(QKeyEvent *event)
+ {
+     int index = m_selectionManager->currentItem();
+     int key = event->key();
++    const bool openSelection = key == Qt::Key_O && event->modifiers() == Qt::MetaModifier;
++    if (openSelection) {
++        if (event->isAutoRepeat() || m_selectionManager->selectedItems().isEmpty()) {
++            return true;
++        }
++        key = Qt::Key_Return;
++    }
+     const bool shiftPressed = event->modifiers() & Qt::ShiftModifier;
+ 
+     const bool horizontalScrolling = m_view->scrollOrientation() == Qt::Horizontal;
+@@ -284,7 +291,7 @@ bool KItemListController::keyPressEvent(QKeyEvent *event)
+     }
+ 
+     const bool controlPressed = event->modifiers() & Qt::ControlModifier;
+-    if (m_selectionMode && !controlPressed && !shiftPressed && (key == Qt::Key_Enter || key == Qt::Key_Return)) {
++    if (m_selectionMode && !openSelection && !controlPressed && !shiftPressed && (key == Qt::Key_Enter || key == Qt::Key_Return)) {
+         key = Qt::Key_Space; // In selection mode one moves around with arrow keys and toggles selection with Enter.
+     }
+     const bool navigationPressed = key == Qt::Key_Home || key == Qt::Key_End || key == Qt::Key_PageUp || key == Qt::Key_PageDown || key == Qt::Key_Up
+diff --git a/src/kitemviews/kitemlistview.cpp b/src/kitemviews/kitemlistview.cpp
+index 5ff1be1..a63fadd 100644
+--- a/src/kitemviews/kitemlistview.cpp
++++ b/src/kitemviews/kitemlistview.cpp
+@@ -696,8 +696,10 @@ void KItemListView::setHeaderVisible(bool visible)
+         QStyleOptionHeader option;
+         const QSize headerSize = style()->sizeFromContents(QStyle::CT_HeaderSection, &option, QSize());
+ 
++        const int headerHeight = inherits("DolphinItemListView") && headerSize.height() == 30
++            ? qMax(28, QFontMetrics(m_headerWidget->font()).height() + 10) : headerSize.height();
+         m_headerWidget->setPos(0, 0);
+-        m_headerWidget->resize(size().width(), headerSize.height());
++        m_headerWidget->resize(size().width(), headerHeight);
+         m_headerWidget->setModel(m_model);
+         m_headerWidget->setColumns(m_visibleRoles);
+         m_headerWidget->setZValue(10.0); // always on top of the items
+@@ -710,7 +712,7 @@ void KItemListView::setHeaderVisible(bool visible)
+         connect(m_headerWidget, &KItemListHeaderWidget::columnHovered, this, &KItemListView::columnHovered);
+         connect(m_headerWidget, &KItemListHeaderWidget::columnUnHovered, this, &KItemListView::columnUnHovered);
+ 
+-        m_layouter->setHeaderHeight(headerSize.height());
++        m_layouter->setHeaderHeight(headerHeight);
+         m_headerWidget->setVisible(true);
+     } else if (!visible && m_headerWidget->isVisible()) {
+         disconnect(m_headerWidget, &KItemListHeaderWidget::columnWidthChanged, this, &KItemListView::slotHeaderColumnWidthChanged);
+diff --git a/src/kitemviews/kstandarditemlistwidget.cpp b/src/kitemviews/kstandarditemlistwidget.cpp
+index ddd3fe0..7ddb164 100644
+--- a/src/kitemviews/kstandarditemlistwidget.cpp
++++ b/src/kitemviews/kstandarditemlistwidget.cpp
+@@ -6,6 +6,8 @@
+ 
+ #include "kstandarditemlistwidget.h"
+ 
++#include "findertagcolors.h"
++
+ #include "dolphin_contentdisplaysettings.h"
+ #include "kfileitemlistview.h"
+ #include "private/kfileitemclipboard.h"
+@@ -400,6 +402,12 @@ void KStandardItemListWidget::paint(QPainter *painter, const QStyleOptionGraphic
+         drawOverlays(painter);
+     }
+ 
++    const auto tagColors = value("finderTagColors").toList();
++    if (!tagColors.isEmpty() && !pixmap.isNull()) {
++        const QRectF iconBounds(m_pixmapPos, QSizeF(m_scaledPixmapSize));
++        FinderTags::paintDots(painter, iconBounds, tagColors, layoutDirection(), palette().color(QPalette::Base));
++    }
++
+     painter->setFont(m_customizedFont);
+     painter->setPen(textColor(*widget));
+     const TextInfo *textInfo = m_textInfo.value("text");
+diff --git a/src/kitemviews/private/kitemlistviewlayouter.cpp b/src/kitemviews/private/kitemlistviewlayouter.cpp
+index fdf5981..095d2a1 100644
+--- a/src/kitemviews/private/kitemlistviewlayouter.cpp
++++ b/src/kitemviews/private/kitemlistviewlayouter.cpp
+@@ -401,7 +401,8 @@ void KItemListViewLayouter::doLayout()
+     m_xPosInc = itemMargin.width();
+ 
+     const int itemCount = m_model->count();
+-    if (itemCount > m_columnCount && m_columnWidth >= 32) {
++    const bool fixedGrid = !horizontalScrolling && parent() && parent()->property("finderFixedIconGrid").toBool();
++    if (!fixedGrid && itemCount > m_columnCount && m_columnWidth >= 32) {
+         // Apply the unused width equally to each column
+         const qreal unusedWidth = widthForColumns - m_columnCount * m_columnWidth;
+         if (unusedWidth > 0) {
+@@ -450,7 +451,7 @@ void KItemListViewLayouter::doLayout()
+     }
+     m_rowOffsets.resize(numberOfRows);
+ 
+-    qreal y = m_headerHeight + itemMargin.height();
++    qreal y = m_headerHeight + (fixedGrid && !grouped ? 11 : itemMargin.height());
+     int row = 0;
+ 
+     int index = 0;
+@@ -522,7 +523,8 @@ void KItemListViewLayouter::doLayout()
+             }
+         }
+ 
+-        y += maxItemHeight + itemMargin.height();
++        // Keep the reference pitch for one-line labels, allowing wrapped names to grow.
++        y += fixedGrid ? qMax<qreal>(112, maxItemHeight + 8) : maxItemHeight + itemMargin.height();
+         ++row;
+     }
+ 
+diff --git a/src/main.cpp b/src/main.cpp
+index 3c89f98..e3e19e8 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -93,7 +93,7 @@ int main(int argc, char **argv)
+     KLocalizedString::setApplicationDomain(dolphinTranslationDomain);
+ 
+     KAboutData aboutData(QStringLiteral("dolphin"),
+-                         i18n("Dolphin"),
++                         i18n("Finder"),
+                          QStringLiteral(DOLPHIN_VERSION_STRING),
+                          i18nc("@title", "File Manager"),
+                          KAboutLicense::GPL,
+diff --git a/src/panels/information/informationpanelcontent.cpp b/src/panels/information/informationpanelcontent.cpp
+index cdd98f5..45adeeb 100644
+--- a/src/panels/information/informationpanelcontent.cpp
++++ b/src/panels/information/informationpanelcontent.cpp
+@@ -36,6 +36,8 @@
+ #include "dolphin_informationpanelsettings.h"
+ #include "mediawidget.h"
+ #include "pixmapviewer.h"
++#include "finderappicons.h"
++#include <algorithm>
+ 
+ InformationPanelContent::InformationPanelContent(QWidget *parent)
+     : QWidget(parent)
+@@ -135,6 +137,10 @@ InformationPanelContent::InformationPanelContent(QWidget *parent)
+     layout->addWidget(m_nameLabel);
+     layout->addWidget(new KSeparator());
+     layout->addWidget(m_configureLabel);
++    m_appKind = new QLabel(i18nc("file kind", "Application"), this);
++    m_appKind->setAlignment(Qt::AlignHCenter);
++    m_appKind->hide();
++    layout->addWidget(m_appKind);
+     layout->addWidget(m_metaDataArea);
+     layout->addWidget(m_configureButtons);
+ 
+@@ -203,7 +209,12 @@ void InformationPanelContent::refreshPreview()
+     if (InformationPanelSettings::previewsShown()) {
+         const QUrl itemUrl = m_item.url();
+         const bool isSearchUrl = itemUrl.scheme().contains(QLatin1String("search")) && m_item.localPath().isEmpty();
+-        if (isSearchUrl) {
++        if (itemUrl.scheme() == QLatin1String("finderapps")) {
++            m_mediaWidget->hide();
++            m_mediaWidget->clearUrl();
++            m_preview->show();
++            showIcon(m_item);
++        } else if (isSearchUrl) {
+             m_preview->show();
+             m_mediaWidget->hide();
+ 
+@@ -270,6 +281,13 @@ void InformationPanelContent::configureShownProperties()
+ 
+ void InformationPanelContent::refreshMetaData()
+ {
++    const bool application = m_item.url().scheme() == QLatin1String("finderapps") && !m_item.isDir();
++    m_appKind->setVisible(application);
++    m_metaDataArea->setVisible(!application);
++    if (application) {
++        m_metaDataWidget->setItems({});
++        return;
++    }
+     m_metaDataWidget->setDateFormat(static_cast<Baloo::DateFormats>(InformationPanelSettings::dateFormat()));
+     m_metaDataWidget->show();
+     m_metaDataWidget->setItems(KFileItemList() << m_item);
+@@ -288,7 +306,12 @@ void InformationPanelContent::showItems(const KFileItemList &items)
+     m_preview->setPixmap(QIcon::fromTheme(QStringLiteral("dialog-information")).pixmap(m_preview->height(), m_preview->width()));
+     setNameLabelText(i18ncp("@label", "%1 item selected", "%1 items selected", items.count()));
+ 
+-    m_metaDataWidget->setItems(items);
++    const bool applications = !items.isEmpty() && std::all_of(items.cbegin(), items.cend(), [](const KFileItem &item) {
++        return item.url().scheme() == QLatin1String("finderapps");
++    });
++    m_appKind->hide();
++    m_metaDataArea->setVisible(!applications);
++    m_metaDataWidget->setItems(applications ? KFileItemList() : items);
+ 
+     m_mediaWidget->hide();
+ 
+@@ -355,7 +378,8 @@ bool InformationPanelContent::gestureEvent(QGestureEvent *event)
+ void InformationPanelContent::showIcon(const KFileItem &item)
+ {
+     m_outdatedPreviewTimer->stop();
+-    QIcon icon = QIcon::fromTheme(item.iconName());
++    const QString name = FinderApps::iconName(item);
++    QIcon icon = QFileInfo(name).isAbsolute() ? QIcon(name) : QIcon::fromTheme(name);
+     QPixmap pixmap = KIconUtils::addOverlays(icon, item.overlays()).pixmap(m_preview->size(), devicePixelRatioF());
+     pixmap.setDevicePixelRatio(devicePixelRatioF());
+     m_preview->setPixmap(pixmap);
+diff --git a/src/panels/information/informationpanelcontent.h b/src/panels/information/informationpanelcontent.h
+index e305edd..19c8734 100644
+--- a/src/panels/information/informationpanelcontent.h
++++ b/src/panels/information/informationpanelcontent.h
+@@ -148,6 +148,7 @@ private:
+     PixmapViewer *m_preview;
+     MediaWidget *m_mediaWidget;
+     QTextEdit *m_nameLabel;
++    QLabel *m_appKind;
+     Baloo::FileMetaDataWidget *m_metaDataWidget;
+     QScrollArea *m_metaDataArea;
+     QLabel *m_configureLabel;
+diff --git a/src/views/dolphinitemlistview.cpp b/src/views/dolphinitemlistview.cpp
+index 937733b..54cd98d 100644
+--- a/src/views/dolphinitemlistview.cpp
++++ b/src/views/dolphinitemlistview.cpp
+@@ -31,6 +31,14 @@ DolphinItemListView::~DolphinItemListView()
+     writeSettings();
+ }
+ 
++void DolphinItemListView::setApplicationColumn(bool enabled)
++{
++    m_applicationColumn = enabled;
++    setSupportsItemExpanding(itemLayoutSupportsItemExpanding(itemLayout()));
++    setAlternateBackgrounds(!enabled);
++    updateGridSize();
++}
++
+ void DolphinItemListView::setZoomLevel(int level)
+ {
+     if (level < ZoomLevelInfo::minimumLevel()) {
+@@ -140,7 +148,7 @@ bool DolphinItemListView::itemLayoutHighlightEntireRow(ItemLayout layout) const
+ 
+ bool DolphinItemListView::itemLayoutSupportsItemExpanding(ItemLayout layout) const
+ {
+-    return layout == DetailsLayout && DetailsModeSettings::expandableFolders();
++    return !m_applicationColumn && layout == DetailsLayout && DetailsModeSettings::expandableFolders();
+ }
+ 
+ void DolphinItemListView::onItemLayoutChanged(ItemLayout current, ItemLayout previous)
+@@ -192,11 +200,14 @@ void DolphinItemListView::updateGridSize()
+     // The cached size is the per-folder zoom, shared by every view mode, so the fallback below must
+     // not be stored: it would reach the other modes as though the folder carried it.
+     const int cachedSize = previewsShown() ? m_previewSize : m_iconSize;
+-    const int iconSize = (useGlobalViewProps || cachedSize <= 0) ? configuredSize : cachedSize;
+-    m_zoomLevel = ZoomLevelInfo::zoomLevelForIconSize(QSize(iconSize, iconSize));
++    const int viewIconSize = (useGlobalViewProps || cachedSize <= 0) ? configuredSize : cachedSize;
++    const int iconSize = m_applicationColumn ? 20 : viewIconSize;
++    m_zoomLevel = ZoomLevelInfo::zoomLevelForIconSize(QSize(viewIconSize, viewIconSize));
+     KItemListStyleOption option = styleOption();
+ 
+-    const int padding = 2;
++    const bool compactDetails = itemLayout() == KFileItemListView::DetailsLayout
++        && iconSize <= 16 && option.fontMetrics.lineSpacing() <= 18;
++    const int padding = compactDetails ? 1 : 2;
+     int horizontalMargin = 0;
+     int verticalMargin = 0;
+ 
+@@ -206,6 +217,7 @@ void DolphinItemListView::updateGridSize()
+     int maxTextLines = 0;
+     int maxTextWidth = 0;
+ 
++    bool fixedGrid = false;
+     switch (itemLayout()) {
+     case KFileItemListView::IconsLayout: {
+         // an exponential factor based on zoom, 0 -> 1, 4 -> 1.36 8 -> ~1.85, 16 -> 3.4
+@@ -214,7 +226,10 @@ void DolphinItemListView::updateGridSize()
+         // by each pixel the font gets larger the factor increases by 1/9
+         auto fontFactor = option.fontMetrics.averageCharWidth() / 9.0;
+         // 48 is chosen as the magic number here to give more room for the text to be readable
+-        itemWidth = 48 + IconsModeSettings::textWidthIndex() * 64 * fontFactor * zoomFactor;
++        const int textWidthIndex = IconsModeSettings::textWidthIndex();
++        // Reduce the default grid spacing without changing Narrow or Wide labels.
++        const int textWidth = textWidthIndex == 1 ? 42 : textWidthIndex * 64;
++        itemWidth = 48 + textWidth * fontFactor * zoomFactor;
+ 
+         if (itemWidth < iconSize + padding * 2 * zoomFactor) {
+             itemWidth = iconSize + padding * 2 * zoomFactor;
+@@ -223,8 +238,16 @@ void DolphinItemListView::updateGridSize()
+         itemHeight = padding * 3 + iconSize + option.fontMetrics.lineSpacing();
+ 
+         const auto margin = style()->pixelMetric(QStyle::PM_SizeGripSize);
+-        horizontalMargin = margin;
+-        verticalMargin = margin;
++        horizontalMargin = textWidthIndex == 1 ? qMax(4, margin - 2) : margin;
++        verticalMargin = margin + (textWidthIndex == 1 ? qRound(iconSize / 6.0) : 0);
++        // SF Pro's averageCharWidth can exceed twice the width of typical labels.
++        // At standard zoom use Finder's logical pitch, independent of font metadata.
++        fixedGrid = textWidthIndex == 1 && iconSize == 64 && option.fontMetrics.lineSpacing() <= 18;
++        if (fixedGrid) {
++            horizontalMargin = 20;
++            itemWidth = 112 - horizontalMargin;
++            verticalMargin = 112 - itemHeight;
++        }
+         maxTextLines = IconsModeSettings::maximumTextLines();
+         break;
+     }
+@@ -244,7 +267,7 @@ void DolphinItemListView::updateGridSize()
+     }
+     case KFileItemListView::DetailsLayout: {
+         itemWidth = -1;
+-        itemHeight = padding * 2 + qMax(iconSize, option.fontMetrics.lineSpacing());
++        itemHeight = compactDetails ? 20 : padding * 2 + qMax(iconSize, option.fontMetrics.lineSpacing());
+         break;
+     }
+     default:
+@@ -255,6 +278,7 @@ void DolphinItemListView::updateGridSize()
+     }
+ 
+     // Apply the calculated values
++    setProperty("finderFixedIconGrid", fixedGrid);
+     option.padding = padding;
+     option.horizontalMargin = horizontalMargin;
+     option.verticalMargin = verticalMargin;
+diff --git a/src/views/dolphinitemlistview.h b/src/views/dolphinitemlistview.h
+index 7ac7a4f..df0e2ee 100644
+--- a/src/views/dolphinitemlistview.h
++++ b/src/views/dolphinitemlistview.h
+@@ -27,6 +27,8 @@ public:
+     explicit DolphinItemListView(QGraphicsWidget *parent = nullptr);
+     ~DolphinItemListView() override;
+ 
++    void setGalleryOrientation(bool gallery) { setScrollOrientation(gallery ? Qt::Horizontal : Qt::Vertical); }
++    void setApplicationColumn(bool enabled);
+     void setZoomLevel(int level);
+     int zoomLevel() const;
+ 
+@@ -61,6 +63,7 @@ private:
+     SelectionTogglesEnabled m_selectionTogglesEnabled = FollowSetting;
+ 
+ private:
++    bool m_applicationColumn = false;
+     int m_zoomLevel;
+     int m_previewSize = 0;
+     int m_iconSize = 0;
+diff --git a/src/views/dolphinview.cpp b/src/views/dolphinview.cpp
+index d61858f..e116250 100644
+--- a/src/views/dolphinview.cpp
++++ b/src/views/dolphinview.cpp
+@@ -12,6 +12,8 @@
+ #include "dolphinitemlistview.h"
+ #include "dolphinnewfilemenuobserver.h"
+ #include "draganddrophelper.h"
++#include "findercolumnview.h"
++#include "finderappicons.h"
+ #ifndef QT_NO_ACCESSIBILITY
+ #include "kitemviews/accessibility/kitemlistviewaccessible.h"
+ #endif
+@@ -38,6 +40,7 @@
+ #include <KFileItemListProperties>
+ #include <KFilePlacesView>
+ #include <KFormat>
++#include <KImageFilePreview>
+ #include <KIO/CopyJob>
+ #include <KIO/DeleteOrTrashJob>
+ #include <KIO/DropJob>
+@@ -67,10 +70,14 @@
+ #include <QGraphicsOpacityEffect>
+ #include <QGraphicsSceneDragDropEvent>
+ #include <QLabel>
++#include <QToolButton>
++#include <QHBoxLayout>
+ #include <QMenu>
+ #include <QMimeDatabase>
+ #include <QPixmapCache>
++#include <QScopedValueRollback>
+ #include <QScrollBar>
++#include <QShortcut>
+ #include <QSize>
+ #include <QTimer>
+ #include <QToolTip>
+@@ -300,7 +307,7 @@ void DolphinView::setActive(bool active)
+     updatePalette();
+ 
+     if (active) {
+-        m_container->setFocus();
++        focusProxy()->setFocus();
+         Q_EMIT activated();
+     }
+ }
+@@ -310,6 +317,380 @@ bool DolphinView::isActive() const
+     return m_active;
+ }
+ 
++namespace
++{
++class FinderItemPreview : public QWidget
++{
++public:
++    explicit FinderItemPreview(QWidget *parent)
++        : QWidget(parent)
++        , thumbnail(new KImageFilePreview(this))
++        , appIcon(new QLabel(this))
++        , caption(new QLabel(this))
++    {
++        auto *layout = new QVBoxLayout(this);
++        // A refreshed pixmap must not increase the minimum window size on every resize.
++        thumbnail->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
++        layout->addWidget(thumbnail, 1);
++        layout->addWidget(appIcon, 1);
++        layout->addWidget(caption);
++        appIcon->setAlignment(Qt::AlignCenter);
++        appIcon->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
++        caption->setTextFormat(Qt::PlainText);
++        caption->setWordWrap(true);
++        caption->setAlignment(Qt::AlignCenter);
++    }
++
++    void display(const KFileItem &item)
++    {
++        const bool application = item.url().scheme() == QLatin1String("finderapps");
++        const bool folder = !item.isNull() && item.isDir() && !application;
++        thumbnail->setVisible(!application && !folder && !item.isNull());
++        appIcon->setVisible(application || folder);
++        caption->setText(item.text());
++        if (folder) {
++            thumbnail->clearPreview();
++            const auto icon = QIcon::fromTheme(item.iconName(), QIcon::fromTheme(QStringLiteral("folder")));
++            appIcon->setPixmap(icon.pixmap(QSize(128, 128), devicePixelRatioF()));
++        } else if (application) {
++            thumbnail->clearPreview();
++            const QString name = FinderApps::iconName(item);
++            const QIcon icon = QFileInfo(name).isAbsolute() ? QIcon(name) : QIcon::fromTheme(name);
++            appIcon->setPixmap((icon.isNull() ? QIcon::fromTheme(QStringLiteral("application-x-executable")) : icon)
++                                   .pixmap(QSize(128, 128), devicePixelRatioF()));
++        } else if (item.isNull()) {
++            thumbnail->clearPreview();
++            appIcon->clear();
++        } else {
++            thumbnail->showPreview(item.url());
++        }
++    }
++
++private:
++    KImageFilePreview *const thumbnail;
++    QLabel *const appIcon;
++    QLabel *const caption;
++};
++
++FinderItemPreview *appColumnPreview(const DolphinView *view)
++{
++    return static_cast<FinderItemPreview *>(view->findChild<QWidget *>(QStringLiteral("finderAppColumnPreview"), Qt::FindDirectChildrenOnly));
++}
++}
++
++bool DolphinView::galleryVisible() const
++{
++    auto *gallery = findChild<QWidget *>(QStringLiteral("finderGalleryPanel"));
++    return gallery && !gallery->isHidden();
++}
++
++void DolphinView::setGalleryVisible(bool visible)
++{
++    setGalleryVisible(visible, true);
++}
++
++void DolphinView::setGalleryVisible(bool visible, bool takeFocus)
++{
++    auto *panel = findChild<QWidget *>(QStringLiteral("finderGalleryPanel"));
++    const bool wasVisible = panel && !panel->isHidden();
++    if (!visible) {
++        if (wasVisible) {
++            panel->hide();
++            m_container->setMinimumHeight(0);
++            m_container->setMaximumHeight(QWIDGETSIZE_MAX);
++            m_view->setGalleryOrientation(false);
++            applyModeToView();
++            updatePlaceholderLabel();
++            Q_EMIT presentationChanged();
++        }
++        return;
++    }
++    setFolderColumnsVisible(false, takeFocus);
++    setViewMode(IconsView);
++    auto *preview = static_cast<FinderItemPreview *>(panel);
++    if (!preview) {
++        preview = new FinderItemPreview(this);
++        preview->setObjectName(QStringLiteral("finderGalleryPanel"));
++        preview->layout()->setContentsMargins(24, 16, 24, 12);
++        preview->layout()->setSpacing(8);
++        m_topLayout->insertWidget(0, preview, 1);
++        auto *navigation = new QHBoxLayout;
++        auto *previous = new QToolButton(preview);
++        auto *next = new QToolButton(preview);
++        previous->setObjectName(QStringLiteral("galleryPrevious"));
++        next->setObjectName(QStringLiteral("galleryNext"));
++        previous->setIcon(QIcon::fromTheme(QStringLiteral("go-previous")));
++        next->setIcon(QIcon::fromTheme(QStringLiteral("go-next")));
++        previous->setToolTip(QStringLiteral("Previous item"));
++        next->setToolTip(QStringLiteral("Next item"));
++        previous->setAccessibleName(previous->toolTip());
++        next->setAccessibleName(next->toolTip());
++        navigation->addStretch();
++        navigation->addWidget(previous);
++        navigation->addWidget(next);
++        navigation->addStretch();
++        static_cast<QVBoxLayout *>(preview->layout())->addLayout(navigation);
++        auto navigate = [this](int step) {
++            auto *selection = m_container->controller()->selectionManager();
++            const int index = qMax(0, selection->currentItem()) + step;
++            if (index < 0 || index >= itemsCount()) return;
++            selection->clearSelection();
++            selection->setCurrentItem(index);
++            selection->setSelected(index);
++            m_view->scrollToItem(index);
++            m_container->setFocus();
++        };
++        connect(previous, &QToolButton::clicked, preview, [navigate] { navigate(-1); });
++        connect(next, &QToolButton::clicked, preview, [navigate] { navigate(1); });
++        auto updateNavigation = [this, previous, next] {
++            const int index = qMax(0, m_container->controller()->selectionManager()->currentItem());
++            previous->setEnabled(index > 0 && index < itemsCount());
++            next->setEnabled(index + 1 < itemsCount());
++        };
++        connect(m_container->controller()->selectionManager(), &KItemListSelectionManager::currentChanged, preview, updateNavigation);
++        connect(this, &DolphinView::itemCountChanged, preview, updateNavigation);
++        connect(this, &DolphinView::directoryLoadingCompleted, preview, updateNavigation);
++        updateNavigation();
++        auto updatePreview = [this, preview] {
++            if (!preview->isHidden()) {
++                const int index = m_container->controller()->selectionManager()->currentItem();
++                preview->display(m_model->fileItem(qMax(index, 0)));
++            }
++        };
++        connect(m_container->controller()->selectionManager(), &KItemListSelectionManager::currentChanged, preview, updatePreview);
++        connect(this, &DolphinView::directoryLoadingCompleted, preview, updatePreview);
++        connect(this, &DolphinView::urlChanged, preview, [preview] { preview->display({}); });
++        connect(this, &DolphinView::modeChanged, preview, [this](Mode mode) {
++            if (mode != IconsView && galleryVisible()) setGalleryVisible(false);
++        });
++    }
++    preview->show();
++    preview->display(m_model->fileItem(qMax(0, m_container->controller()->selectionManager()->currentItem())));
++    m_view->setGalleryOrientation(true);
++    auto resizeGallery = [this, preview] {
++        if (!galleryVisible()) return;
++        const bool empty = itemsCount() == 0;
++        preview->setMaximumHeight(empty ? 0 : QWIDGETSIZE_MAX);
++        if (empty) {
++            m_container->setMinimumHeight(0);
++            m_container->setMaximumHeight(QWIDGETSIZE_MAX);
++        } else {
++            m_container->setFixedHeight(qBound(150, qCeil(m_view->itemSize().height()) + 64, 280));
++        }
++    };
++    if (!wasVisible) connect(this, &DolphinView::itemCountChanged, preview, resizeGallery);
++    resizeGallery();
++    updatePlaceholderLabel();
++    if (takeFocus) {
++        m_container->setFocus();
++    }
++    if (!wasVisible) {
++        Q_EMIT presentationChanged();
++    }
++}
++
++namespace
++{
++FinderColumnView *finderColumns(const DolphinView *view)
++{
++    return static_cast<FinderColumnView *>(view->findChild<QColumnView *>(QStringLiteral("folderColumns"), Qt::FindDirectChildrenOnly));
++}
++}
++
++bool DolphinView::folderColumnsVisible() const
++{
++    const auto *columns = finderColumns(this);
++    const auto *apps = appColumnPreview(this);
++    return (columns && !columns->isHidden()) || (apps && !apps->isHidden());
++}
++
++void DolphinView::setFolderColumnsVisible(bool visible)
++{
++    setFolderColumnsVisible(visible, true);
++}
++
++void DolphinView::setFolderColumnsVisible(bool visible, bool takeFocus)
++{
++    auto *columns = finderColumns(this);
++    auto *apps = appColumnPreview(this);
++    if (visible && m_url.scheme() == QLatin1String("finderapps")) {
++        if (apps && !apps->isHidden()) return;
++        setGalleryVisible(false, takeFocus);
++        if (!apps) {
++            apps = new FinderItemPreview(this);
++            apps->setObjectName(QStringLiteral("finderAppColumnPreview"));
++            apps->setAccessibleName(i18n("Application Preview"));
++            m_topLayout->addWidget(apps, 1);
++            connect(this, &DolphinView::selectionChanged, apps, [this, apps] {
++                if (!apps->isHidden()) apps->display(firstSelectedItem().value_or(KFileItem()));
++            });
++        }
++        m_topLayout->setDirection(QBoxLayout::LeftToRight);
++        m_topLayout->setStretchFactor(m_container, 1);
++        m_container->setMaximumWidth(244);
++        m_view->setItemLayout(KFileItemListView::DetailsLayout);
++        m_view->setVisibleRoles({"text"});
++        m_view->setHeaderVisible(false);
++        m_view->setApplicationColumn(true);
++        m_view->header()->setSidePadding(4, 4);
++        apps->show();
++        apps->display(firstSelectedItem().value_or(KFileItem()));
++        if (takeFocus) m_container->setFocus();
++        Q_EMIT presentationChanged();
++        return;
++    }
++    if (apps && !apps->isHidden()) {
++        apps->hide();
++        m_view->setApplicationColumn(false);
++        m_view->header()->setSidePadding(DetailsModeSettings::leftPadding(), DetailsModeSettings::rightPadding());
++        m_topLayout->setDirection(QBoxLayout::TopToBottom);
++        m_topLayout->setStretchFactor(m_container, 0);
++        m_container->setMaximumWidth(QWIDGETSIZE_MAX);
++        applyModeToView();
++        m_view->setVisibleRoles(m_visibleRoles);
++        m_view->setHeaderVisible(m_mode == DetailsView);
++        Q_EMIT presentationChanged();
++    }
++    if (!visible || !m_url.isLocalFile()) {
++        if (columns && !columns->isHidden()) {
++            QList<QUrl> urls;
++            for (const auto &selected : columns->selectedUrls()) {
++                if (selected.adjusted(QUrl::RemoveFilename).matches(m_url, QUrl::StripTrailingSlash)) {
++                    urls.append(selected);
++                }
++            }
++            columns->hide();
++            columns->stopSorting();
++            m_container->show();
++            setFocusProxy(m_container);
++            if (takeFocus) {
++                m_container->setFocus();
++            }
++            forceUrlsSelection(urls.value(0), urls);
++            updateSelectionState();
++            emitSelectionChangedSignal();
++            Q_EMIT presentationChanged();
++        }
++        return;
++    }
++    if (folderColumnsVisible()) {
++        return;
++    }
++    const auto previousSelection = selectedItems().urlList();
++    setGalleryVisible(false, takeFocus);
++    if (!columns) {
++        columns = new FinderColumnView(this);
++        columns->setAccessibleName(i18n("Columns"));
++        auto *fileSummary = new QWidget(columns);
++        fileSummary->setMinimumWidth(210);
++        auto *summaryLayout = new QVBoxLayout(fileSummary);
++        summaryLayout->setContentsMargins(10,12,10,10);
++        auto *image = new KImageFilePreview(fileSummary);
++        auto *name = new QLabel(fileSummary);
++        name->setWordWrap(true);
++        name->setTextFormat(Qt::PlainText);
++        name->setAlignment(Qt::AlignCenter);
++        auto *size = new QLabel(fileSummary);
++        size->setAlignment(Qt::AlignCenter);
++        summaryLayout->addWidget(image,1);
++        summaryLayout->addWidget(name);
++        summaryLayout->addWidget(size);
++        // QColumnView manages the preview width but leaves its height to the client.
++        fileSummary->setMinimumHeight(250);
++        fileSummary->resize(210, 280);
++        columns->setPreviewWidget(fileSummary);
++        fileSummary->show();
++        connect(columns,&QColumnView::updatePreviewWidget,fileSummary,[columns,image,name,size](const QModelIndex &index) {
++            const auto url=columns->fileUrl(index);
++            if (!url.isLocalFile() || columns->fileInfo(index).isDir()) {
++                image->clearPreview();
++                name->clear();
++                size->clear();
++                return;
++            }
++            image->showPreview(url);
++            name->setText(columns->fileInfo(index).fileName());
++            size->setText(QLocale().formattedDataSize(columns->fileInfo(index).size()));
++        });
++        m_topLayout->addWidget(columns, 1);
++        connect(this, &DolphinView::hiddenFilesShownChanged, columns, &FinderColumnView::showHiddenFiles);
++        connect(columns, &QColumnView::activated, this, [this, columns](const QModelIndex &index) {
++            if (index.isValid() && !columns->fileInfo(index).isDir()) {
++                Q_EMIT itemActivated(KFileItem(columns->fileUrl(index)));
++            }
++        });
++        connect(columns->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this, columns] {
++            if (!columns->isHidden()) {
++                m_selectionChangedTimer->start(0);
++            }
++        });
++        auto enterDirectory = [this, columns](const QModelIndex &index) {
++            if (columns->synchronizing || columns->isHidden() || !index.isValid() || QGuiApplication::keyboardModifiers() != Qt::NoModifier) {
++                return;
++            }
++            const QUrl directory = columns->fileUrl(columns->fileInfo(index).isDir() ? index : index.parent());
++            if (!directory.matches(m_url, QUrl::StripTrailingSlash)) {
++                QScopedValueRollback guard(columns->synchronizing, true);
++                Q_EMIT itemActivated(KFileItem(directory, QStringLiteral("inode/directory")));
++            }
++        };
++        connect(columns->selectionModel(), &QItemSelectionModel::currentChanged, this, enterDirectory);
++        connect(columns, &QColumnView::clicked, this, enterDirectory);
++        connect(qApp, &QApplication::focusChanged, columns, [this, columns](QWidget *, QWidget *focus) {
++            if (focus && !columns->isHidden() && (focus == columns || columns->isAncestorOf(focus))) {
++                setActive(true);
++            }
++        });
++        columns->contextMenu = [this, columns](const QPoint &pos, const QModelIndex &index, const QModelIndex &parent) {
++            setActive(true);
++            emitSelectionChangedSignal();
++            const KFileItem item = index.isValid() ? KFileItem(columns->fileUrl(index)) : KFileItem();
++            Q_EMIT requestContextMenu(pos, item, selectedItems(), columns->fileUrl(parent));
++        };
++        columns->drop = [this](const QUrl &destination, QDropEvent *event) {
++            dropUrls(destination, event, this);
++        };
++        columns->middleClick = [this, columns](const QModelIndex &index) {
++            const KFileItem item(columns->fileUrl(index));
++            const QUrl folder = openItemAsFolderUrl(item, GeneralSettings::browseThroughArchives());
++            if (folder.isEmpty() && !isTabsForFilesEnabled()) {
++                Q_EMIT fileMiddleClickActivated(item);
++            } else if (QGuiApplication::keyboardModifiers() & Qt::ShiftModifier) {
++                Q_EMIT activeTabRequested(folder.isEmpty() ? item.url() : folder);
++            } else {
++                Q_EMIT tabRequested(folder.isEmpty() ? item.url() : folder);
++            }
++        };
++        connect(this, &DolphinView::urlChanged, columns, [this, columns](const QUrl &url) {
++            if (columns->isHidden()) {
++                return;
++            }
++            if (!url.isLocalFile()) {
++                setFolderColumnsVisible(false);
++            } else if (columns->synchronizing) {
++                columns->sortDirectory(url);
++            } else {
++                QScopedValueRollback guard(columns->synchronizing, true);
++                columns->showDirectory(url);
++                columns->clearSelection();
++            }
++        });
++    }
++    QScopedValueRollback guard(columns->synchronizing, true);
++    columns->showHiddenFiles(hiddenFilesShown());
++    columns->showDirectory(m_url);
++    columns->clearSelection();
++    columns->selectUrls(previousSelection);
++    m_container->hide();
++    columns->show();
++    setFocusProxy(columns);
++    if (takeFocus) {
++        columns->setFocus();
++    }
++    emitSelectionChangedSignal();
++    Q_EMIT presentationChanged();
++}
++
+ void DolphinView::setViewMode(Mode mode)
+ {
+     if (mode != m_mode) {
+@@ -333,6 +714,31 @@ DolphinView::Mode DolphinView::viewMode() const
+     return m_mode;
+ }
+ 
++void DolphinView::saveTabViewMode(QDataStream &stream) const
++{
++    stream << quint8(m_mode) << folderColumnsVisible() << galleryVisible();
++}
++
++void DolphinView::restoreTabViewMode(QDataStream &stream)
++{
++    quint8 mode = 0;
++    bool columns = false;
++    bool gallery = false;
++    stream >> mode >> columns >> gallery;
++    if (stream.status() != QDataStream::Ok || mode > CompactView) {
++        return;
++    }
++
++    if (m_mode != Mode(mode)) {
++        ViewProperties props(viewPropertiesUrl());
++        props.setAutoSaveEnabled(false);
++        props.setViewMode(Mode(mode));
++        applyViewProperties(props);
++    }
++    setFolderColumnsVisible(columns, false);
++    setGalleryVisible(gallery, false);
++}
++
+ void DolphinView::setSelectionModeEnabled(const bool enabled)
+ {
+     if (enabled) {
+@@ -450,6 +856,15 @@ int DolphinView::itemsCount() const
+ 
+ KFileItemList DolphinView::selectedItems() const
+ {
++    if (auto *columns = finderColumns(this); columns && !columns->isHidden()) {
++        KFileItemList items;
++        const auto urls = columns->selectedUrls();
++        items.reserve(urls.size());
++        for (const QUrl &url : urls) {
++            items.append(KFileItem(url));
++        }
++        return items;
++    }
+     const KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
+ 
+     KFileItemList selectedItems;
+@@ -463,6 +878,10 @@ KFileItemList DolphinView::selectedItems() const
+ 
+ std::optional<KFileItem> DolphinView::firstSelectedItem() const
+ {
++    if (auto *columns = finderColumns(this); columns && !columns->isHidden()) {
++        const auto urls = columns->selectedUrls();
++        return urls.size() == 1 ? std::optional{KFileItem(urls.first())} : std::nullopt;
++    }
+     const KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
+     if (selectionManager->selectedItems().count() == 1) {
+         return {m_model->fileItem(selectionManager->selectedItems().first())};
+@@ -472,6 +891,9 @@ std::optional<KFileItem> DolphinView::firstSelectedItem() const
+ 
+ int DolphinView::selectedItemsCount() const
+ {
++    if (auto *columns = finderColumns(this); columns && !columns->isHidden()) {
++        return columns->selectedUrls().size();
++    }
+     const KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
+     return selectionManager->selectedItems().count();
+ }
+@@ -490,6 +912,10 @@ void DolphinView::markUrlAsCurrent(const QUrl &url)
+ 
+ void DolphinView::selectItems(const QRegularExpression &regexp, bool enabled)
+ {
++    if (auto *columns = finderColumns(this); columns && !columns->isHidden()) {
++        columns->selectMatching(regexp, enabled ? QItemSelectionModel::Select : QItemSelectionModel::Deselect);
++        return;
++    }
+     const KItemListSelectionManager::SelectionMode mode = enabled ? KItemListSelectionManager::Select : KItemListSelectionManager::Deselect;
+     KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
+ 
+@@ -729,7 +1155,17 @@ void DolphinView::requestStatusBarText()
+         m_statJobForStatusBarText->kill();
+     }
+ 
+-    if (m_container->controller()->selectionManager()->hasSelection()) {
++    if (url().scheme() == QLatin1String("finderapps")) {
++        const int selected = selectedItemsCount();
++        const int total = itemsCount();
++        const QString summary = selected
++            ? i18nc("@info:status selected applications out of all visible applications", "%1 of %2 selected", selected, total)
++            : i18ncp("@info:status visible applications", "%1 item", "%1 items", total);
++        Q_EMIT statusBarTextChanged(summary);
++        return;
++    }
++
++    if (selectedItemsCount() > 0) {
+         int folderCount = 0;
+         int fileCount = 0;
+         KIO::filesize_t totalFileSize = 0;
+@@ -813,6 +1249,10 @@ void DolphinView::setUrl(const QUrl &url)
+         return;
+     }
+ 
++    const bool switchColumnModel = folderColumnsVisible()
++        && (m_url.scheme() == QLatin1String("finderapps") || url.scheme() == QLatin1String("finderapps"));
++    if (switchColumnModel) setFolderColumnsVisible(false, false);
++
+     clearSelection();
+ 
+     m_url = url;
+@@ -828,24 +1268,37 @@ void DolphinView::setUrl(const QUrl &url)
+     m_model->clear();
+     applyViewProperties();
+     loadDirectory(url);
++    if (switchColumnModel) setFolderColumnsVisible(true, false);
+ 
+     Q_EMIT urlChanged(url);
+ }
+ 
+ void DolphinView::selectAll()
+ {
++    if (auto *columns = finderColumns(this); columns && !columns->isHidden()) {
++        columns->selectMatching(QRegularExpression(), QItemSelectionModel::ClearAndSelect);
++        return;
++    }
+     KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
+     selectionManager->setSelected(0, m_model->count());
+ }
+ 
+ void DolphinView::invertSelection()
+ {
++    if (auto *columns = finderColumns(this); columns && !columns->isHidden()) {
++        columns->selectMatching(QRegularExpression(), QItemSelectionModel::Toggle);
++        return;
++    }
+     KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
+     selectionManager->setSelected(0, m_model->count(), KItemListSelectionManager::Toggle);
+ }
+ 
+ void DolphinView::clearSelection()
+ {
++    auto *columns = finderColumns(this);
++    if (columns && !columns->isHidden() && !columns->synchronizing) {
++        columns->clearSelection();
++    }
+     m_selectJobCreatedItems = false;
+     m_selectedUrls.clear();
+     m_container->controller()->selectionManager()->clearSelection();
+@@ -858,7 +1311,7 @@ void DolphinView::renameSelectedItems()
+         return;
+     }
+ 
+-    if (items.count() == 1 && GeneralSettings::renameInline()) {
++    if (!folderColumnsVisible() && items.count() == 1 && GeneralSettings::renameInline()) {
+         const int index = m_model->index(items.first());
+ 
+         connect(
+@@ -1235,17 +1688,39 @@ void DolphinView::slotItemsActivated(const KItemSet &indexes)
+ {
+     Q_ASSERT(indexes.count() >= 2);
+ 
++    KFileItemList selection;
++    selection.reserve(indexes.count());
++    for (int index : indexes) {
++        selection.append(m_model->fileItem(index));
++    }
++    openItems(selection);
++}
++
++void DolphinView::openSelectedItems()
++{
++    if (hasFileViewFocus()) {
++        openItems(selectedItems());
++    }
++}
++
++void DolphinView::openItems(const KFileItemList &selection)
++{
+     abortTwoClicksRenaming();
+ 
++    if (selection.size() == 1) {
++        Q_EMIT itemActivated(selection.first());
++        return;
++    }
++
+     const auto modifiers = QGuiApplication::keyboardModifiers();
+ 
+-    if (indexes.count() > 5) {
+-        QString question = i18np("Are you sure you want to open 1 item?", "Are you sure you want to open %1 items?", indexes.count());
++    if (selection.size() > 5) {
++        QString question = i18np("Are you sure you want to open 1 item?", "Are you sure you want to open %1 items?", selection.size());
+         const int answer = KMessageBox::warningContinueCancel(
+             this,
+             question,
+             {},
+-            KGuiItem(i18ncp("@action:button", "Open %1 Item", "Open %1 Items", indexes.count()), QStringLiteral("document-open")),
++            KGuiItem(i18ncp("@action:button", "Open %1 Item", "Open %1 Items", selection.size()), QStringLiteral("document-open")),
+             KStandardGuiItem::cancel(),
+             QStringLiteral("ConfirmOpenManyFolders"));
+         if (answer != KMessageBox::PrimaryAction && answer != KMessageBox::Continue) {
+@@ -1254,10 +1729,9 @@ void DolphinView::slotItemsActivated(const KItemSet &indexes)
+     }
+ 
+     KFileItemList items;
+-    items.reserve(indexes.count());
++    items.reserve(selection.size());
+ 
+-    for (int index : indexes) {
+-        KFileItem item = m_model->fileItem(index);
++    for (const auto &item : selection) {
+         const QUrl &url = openItemAsFolderUrl(item);
+ 
+         if (!url.isEmpty()) {
+@@ -2007,6 +2481,10 @@ void DolphinView::slotDirectoryRedirection(const QUrl &oldUrl, const QUrl &newUr
+ 
+ void DolphinView::updateSelectionState()
+ {
++    if (auto *columns = finderColumns(this); columns && !columns->isHidden() && !m_selectedUrls.isEmpty()) {
++        QScopedValueRollback guard(columns->synchronizing, true);
++        columns->selectUrls(m_selectedUrls);
++    }
+     if (!m_selectedUrls.isEmpty()) {
+         KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
+ 
+@@ -2107,9 +2585,18 @@ void DolphinView::hideToolTip(const ToolTipManager::HideBehavior behavior)
+     }
+ }
+ 
++bool DolphinView::hasFileViewFocus() const
++{
++    if (auto *columns = finderColumns(this); columns && !columns->isHidden()) {
++        const auto *focus = QApplication::focusWidget();
++        return focus == columns || (focus && columns->isAncestorOf(focus));
++    }
++    return m_container->hasFocus();
++}
++
+ bool DolphinView::handleSpaceAsNormalKey() const
+ {
+-    return !m_container->hasFocus() || m_container->controller()->isSearchAsYouTypeActive();
++    return !hasFileViewFocus() || (!folderColumnsVisible() && m_container->controller()->isSearchAsYouTypeActive());
+ }
+ 
+ void DolphinView::slotTwoClicksRenamingTimerTimeout()
+@@ -2431,7 +2918,8 @@ void DolphinView::applyViewProperties(const ViewProperties &props)
+     int zoomLevelChangeFrom = -1;
+ 
+     const Mode mode = props.viewMode();
+-    if (m_mode != mode) {
++    const bool modeHasChanged = m_mode != mode;
++    if (modeHasChanged) {
+         const Mode previousMode = m_mode;
+         m_mode = mode;
+ 
+@@ -2553,6 +3041,9 @@ void DolphinView::applyViewProperties(const ViewProperties &props)
+ 
+     m_view->endTransaction();
+ 
++    if (modeHasChanged) {
++        Q_EMIT presentationChanged();
++    }
+     Q_EMIT viewSettingsChanged(props.isDefaults());
+ }
+ 
+@@ -2692,6 +3183,12 @@ QList<QUrl> DolphinView::simplifiedSelectedUrls() const
+ 
+ QMimeData *DolphinView::selectionMimeData() const
+ {
++    if (auto *columns = finderColumns(this); columns && !columns->isHidden()) {
++        auto *mime = new QMimeData();
++        const auto urls = columns->selectedUrls();
++        KUrlMimeData::setUrls(urls, urls, mime);
++        return mime;
++    }
+     const KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
+     const KItemSet selectedIndexes = selectionManager->selectedItems();
+ 
+@@ -2823,6 +3320,7 @@ void DolphinView::updatePlaceholderLabel()
+         return;
+     }
+ 
++    bool showPlaceholder = true;
+     if (m_loadingState == LoadingState::Canceled) {
+         m_placeholderLabel->setText(i18n("Loading canceled"));
+     } else if (!nameFilter().isEmpty()) {
+@@ -2859,9 +3357,10 @@ void DolphinView::updatePlaceholderLabel()
+         m_placeholderLabel->setText(i18n("No Bluetooth devices found"));
+     } else {
+         m_placeholderLabel->setText(i18n("Folder is empty"));
++        showPlaceholder = !galleryVisible();
+     }
+ 
+-    m_placeholderLabel->setVisible(true);
++    m_placeholderLabel->setVisible(showPlaceholder);
+ #ifndef QT_NO_ACCESSIBILITY
+     if (QAccessible::isActive()) {
+         static_cast<KItemListViewAccessible *>(QAccessible::queryAccessibleInterface(m_view))->announceNewlyLoadedLocation(m_placeholderLabel->text());
+diff --git a/src/views/dolphinview.h b/src/views/dolphinview.h
+index 91cc30b..560fcdc 100644
+--- a/src/views/dolphinview.h
++++ b/src/views/dolphinview.h
+@@ -110,7 +110,13 @@ public:
+      * changed view mode will be stored automatically.
+      */
+     void setViewMode(Mode mode);
++    bool galleryVisible() const;
++    void setGalleryVisible(bool visible);
++    bool folderColumnsVisible() const;
++    void setFolderColumnsVisible(bool visible);
+     Mode viewMode() const;
++    void saveTabViewMode(QDataStream &stream) const;
++    void restoreTabViewMode(QDataStream &stream);
+ 
+     /**
+      * Enables or disables a mode for quick and easy selection of items.
+@@ -389,6 +395,9 @@ public:
+      * See BUG 465489
+      */
+     bool handleSpaceAsNormalKey() const;
++    bool hasFileViewFocus() const;
++    void openSelectedItems();
++    void openItems(const KFileItemList &selection);
+ 
+     /** Activates the view if the item list container gets focus. */
+     bool eventFilter(QObject *watched, QEvent *event) override;
+@@ -572,6 +581,7 @@ Q_SIGNALS:
+      * PreviewsView) has been changed.
+      */
+     void modeChanged(DolphinView::Mode current, DolphinView::Mode previous);
++    void presentationChanged();
+ 
+     /** Is emitted if the 'show preview' property has been changed. */
+     void previewsShownChanged(bool shown);
+@@ -930,6 +940,8 @@ private Q_SLOTS:
+     void onDirectoryLoadingCompletedAfterJob();
+ 
+ private:
++    void setGalleryVisible(bool visible, bool takeFocus);
++    void setFolderColumnsVisible(bool visible, bool takeFocus);
+     void loadDirectory(const QUrl &url, bool reload = false);
+ 
+     /**
+diff --git a/src/views/dolphinviewactionhandler.cpp b/src/views/dolphinviewactionhandler.cpp
+index 6fd5d6b..3994f08 100644
+--- a/src/views/dolphinviewactionhandler.cpp
++++ b/src/views/dolphinviewactionhandler.cpp
+@@ -51,8 +51,15 @@ void DolphinViewActionHandler::setCurrentView(DolphinView *view)
+     }
+ 
+     m_currentView = view;
+-
+-    connect(view, &DolphinView::modeChanged, this, &DolphinViewActionHandler::updateViewActions);
++    auto *columns = m_actionCollection->action(QStringLiteral("folder_columns"));
++    auto syncColumns = [view, columns] {
++        columns->setEnabled(view->url().isLocalFile() || view->url().scheme() == QLatin1String("finderapps"));
++        columns->setChecked(view->folderColumnsVisible());
++    };
++    syncColumns();
++    connect(view, &DolphinView::urlChanged, this, syncColumns);
++
++    connect(view, &DolphinView::presentationChanged, this, &DolphinViewActionHandler::updateViewActions);
+     connect(view, &DolphinView::previewsShownChanged, this, &DolphinViewActionHandler::slotPreviewsShownChanged);
+     connect(view, &DolphinView::sortOrderChanged, this, &DolphinViewActionHandler::slotSortOrderChanged);
+     connect(view, &DolphinView::sortFoldersFirstChanged, this, &DolphinViewActionHandler::slotSortFoldersFirstChanged);
+@@ -80,6 +87,26 @@ DolphinView *DolphinViewActionHandler::currentView()
+ 
+ void DolphinViewActionHandler::createActions(SelectionMode::ActionTextHelper *actionTextHelper)
+ {
++    auto *columns = m_actionCollection->addAction(QStringLiteral("folder_columns"));
++    columns->setText(i18n("Columns"));
++    auto *gallery = m_actionCollection->addAction(QStringLiteral("finder_gallery"));
++    gallery->setText(i18n("Gallery"));
++    gallery->setIcon(QIcon::fromTheme(QStringLiteral("view-preview")));
++    gallery->setCheckable(true);
++    m_actionCollection->setDefaultShortcut(gallery, QKeySequence(Qt::META | Qt::Key_4));
++    connect(gallery, &QAction::triggered, this, [this](bool checked) {
++        if (m_currentView) {
++            m_currentView->setGalleryVisible(checked);
++            updateViewActions();
++        }
++    });
++    columns->setIcon(QIcon::fromTheme(QStringLiteral("view-list-tree")));
++    columns->setCheckable(true);
++    m_actionCollection->setDefaultShortcut(columns, QKeySequence(Qt::META | Qt::SHIFT | Qt::Key_B));
++    connect(columns, &QAction::triggered, this, [this](bool checked) {
++        if (m_currentView) { m_currentView->setFolderColumnsVisible(checked); updateViewActions(); }
++    });
++
+     // This action doesn't appear in the GUI, it's for the shortcut only.
+     // KNewFileMenu takes care of the GUI stuff.
+     QAction *newDirAction = m_actionCollection->addAction(QStringLiteral("create_dir"));
+@@ -513,6 +540,10 @@ QActionGroup *DolphinViewActionHandler::createFileItemRolesActionGroup(const QSt
+ 
+ void DolphinViewActionHandler::slotViewModeActionTriggered(QAction *action)
+ {
++    m_currentView->setGalleryVisible(false);
++    m_currentView->setFolderColumnsVisible(false);
++    m_actionCollection->action(QStringLiteral("finder_gallery"))->setChecked(false);
++    m_actionCollection->action(QStringLiteral("folder_columns"))->setChecked(false);
+     const DolphinView::Mode mode = action->data().value<DolphinView::Mode>();
+     m_currentView->setViewMode(mode);
+ 
+@@ -593,9 +624,13 @@ KActionCollection *DolphinViewActionHandler::actionCollection()
+ 
+ void DolphinViewActionHandler::updateViewActions()
+ {
++    const bool gallery = m_currentView->galleryVisible();
++    const bool columns = m_currentView->folderColumnsVisible();
++    m_actionCollection->action(QStringLiteral("finder_gallery"))->setChecked(gallery);
++    m_actionCollection->action(QStringLiteral("folder_columns"))->setChecked(columns);
+     QAction *viewModeAction = m_actionCollection->action(currentViewModeActionName());
+     if (viewModeAction) {
+-        viewModeAction->setChecked(true);
++        viewModeAction->setChecked(!gallery && !columns);
+ 
+         QAction *viewModeMenu = m_actionCollection->action(QStringLiteral("view_mode"));
+         viewModeMenu->setIcon(viewModeAction->icon());
+@@ -800,7 +835,7 @@ KToggleAction *DolphinViewActionHandler::compactModeAction()
+ KToggleAction *DolphinViewActionHandler::detailsModeAction()
+ {
+     KToggleAction *detailsView = m_actionCollection->add<KToggleAction>(QStringLiteral("details"));
+-    detailsView->setText(i18nc("@action:inmenu View Mode", "Details"));
++    detailsView->setText(i18nc("@action:inmenu View Mode", "List"));
+     detailsView->setToolTip(i18nc("@info", "Details view mode"));
+     m_actionCollection->setDefaultShortcut(detailsView, Qt::CTRL | Qt::Key_3);
+     detailsView->setIcon(QIcon::fromTheme(QStringLiteral("view-list-tree")));
+diff --git a/src/views/findercolumnview.h b/src/views/findercolumnview.h
+new file mode 100644
+index 0000000..ff2e384
+--- /dev/null
++++ b/src/views/findercolumnview.h
+@@ -0,0 +1,348 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++#pragma once
++
++#include "dolphinview.h"
++#include "findertagcolors.h"
++#include "kitemviews/kfileitemmodel.h"
++#include "kitemviews/kfileitemmodelrolesupdater.h"
++
++#include <QColumnView>
++#include <QContextMenuEvent>
++#include <QGuiApplication>
++#include <QDropEvent>
++#include <QFileSystemModel>
++#include <QMimeData>
++#include <QRegularExpression>
++#include <QScopedValueRollback>
++#include <QSortFilterProxyModel>
++#include <QTimer>
++
++#include <functional>
++
++// QColumnView needs a tree, but Dolphin already sorts each directory, including
++// asynchronous metadata and directory sizes. Keep its ordering for the open branch.
++class FinderColumnSortModel : public QSortFilterProxyModel
++{
++public:
++    explicit FinderColumnSortModel(QFileSystemModel *files, DolphinView *view)
++        : QSortFilterProxyModel(files)
++        , m_files(files)
++        , m_view(view)
++    {
++        setSourceModel(files);
++        sort(0);
++        m_resort.setSingleShot(true);
++        connect(&m_resort, &QTimer::timeout, this, &FinderColumnSortModel::invalidate);
++    }
++
++    bool hasChildren(const QModelIndex &parent = {}) const override
++    {
++        // Directories are expandable even while QFileSystemModel is loading their
++        // rows. QColumnView needs this to create a folder column for the root.
++        return sourceModel() && sourceModel()->hasChildren(mapToSource(parent));
++    }
++
++    void setBranch(const QString &root, const QString &directory)
++    {
++        QSet<QString> paths;
++        if (!root.isEmpty()) {
++            QDir dir(directory);
++            do {
++                paths.insert(dir.absolutePath());
++            } while (dir.absolutePath() != root && dir.cdUp());
++        }
++        for (const QString &path : m_order.keys()) {
++            if (!paths.contains(path)) {
++                delete m_order.take(path);
++            }
++        }
++        for (const QString &path : paths) {
++            if (m_order.contains(path)) {
++                continue;
++            }
++            auto *items = new KFileItemModel(this);
++            m_order.insert(path, items);
++            auto *updater = new KFileItemModelRolesUpdater(items, items);
++            auto applyRoles = [this, items, updater] {
++                const QByteArray role = m_view->sortRole();
++                QSet<QByteArray> roles{"text", "isDir", "isHidden", "isLink", role};
++                const QByteArray groupRole = m_view->rawGroupRole();
++                if (!groupRole.isEmpty()) {
++                    roles.insert(groupRole);
++                }
++                items->setRoles(roles);
++                roles.insert("finderTagColors");
++                updater->setRoles(roles);
++                items->setSortRole(role);
++                items->setGroupRole(groupRole);
++                items->setSortOrder(m_view->sortOrder());
++            };
++            applyRoles();
++            items->setGroupedSorting(m_view->groupedSorting());
++            items->setSortDirectoriesFirst(m_view->sortFoldersFirst());
++            items->setSortHiddenLast(m_view->sortHiddenLast());
++            items->setShowHiddenFiles(m_view->hiddenFilesShown());
++            connect(m_view, &DolphinView::sortRoleChanged, items, applyRoles);
++            connect(m_view, &DolphinView::groupRoleChanged, items, applyRoles);
++            connect(m_view, &DolphinView::groupedSortingChanged, items, &KFileItemModel::setGroupedSorting);
++            connect(m_view, &DolphinView::sortOrderChanged, items, &KFileItemModel::setSortOrder);
++            connect(m_view, &DolphinView::sortFoldersFirstChanged, items, &KFileItemModel::setSortDirectoriesFirst);
++            connect(m_view, &DolphinView::sortHiddenLastChanged, items, &KFileItemModel::setSortHiddenLast);
++            connect(m_view, &DolphinView::hiddenFilesShownChanged, items, &KFileItemModel::setShowHiddenFiles);
++            auto resort = [this] { m_resort.start(0); };
++            connect(items, &KFileItemModel::itemsInserted, this, resort);
++            connect(items, &KFileItemModel::itemsRemoved, this, resort);
++            connect(items, &KFileItemModel::itemsMoved, this, resort);
++            connect(items, &KFileItemModel::itemsChanged, this, [this, items](const KItemRangeList &ranges, const QSet<QByteArray> &roles) {
++                if (!roles.contains("finderTagColors")) {
++                    return;
++                }
++                for (const auto &range : ranges) {
++                    for (int row = range.index; row < range.index + range.count; ++row) {
++                        const auto file = items->fileItem(row);
++                        const auto index = mapFromSource(m_files->index(file.localPath()));
++                        if (index.isValid()) {
++                            Q_EMIT dataChanged(index, index, {Qt::DecorationRole});
++                        }
++                    }
++                }
++            });
++            items->loadDirectory(QUrl::fromLocalFile(path));
++        }
++    }
++
++
++    QVariant data(const QModelIndex &index, int role) const override
++    {
++        const auto decoration = QSortFilterProxyModel::data(index, role);
++        if (role != Qt::DecorationRole || !index.isValid()) {
++            return decoration;
++        }
++        const auto source = mapToSource(index);
++        const auto *items = m_order.value(m_files->filePath(source.parent()));
++        if (!items) {
++            return decoration;
++        }
++        const int row = items->index(QUrl::fromLocalFile(m_files->filePath(source)));
++        if (row < 0) {
++            return decoration;
++        }
++        const auto colors = items->data(row).value("finderTagColors").toList();
++        if (colors.isEmpty()) {
++            return decoration;
++        }
++        const auto icon = decoration.value<QIcon>();
++        constexpr QSize size(20, 20);
++        auto pixmap = icon.pixmap(size, qGuiApp->devicePixelRatio());
++        if (pixmap.isNull()) {
++            return decoration;
++        }
++        QPainter painter(&pixmap);
++        FinderTags::paintDots(&painter, QRectF(QPointF(), pixmap.deviceIndependentSize()), colors,
++                              QGuiApplication::layoutDirection(), m_view->palette().color(QPalette::Base));
++        painter.end();
++        return QIcon(pixmap);
++    }
++
++protected:
++    bool lessThan(const QModelIndex &left, const QModelIndex &right) const override
++    {
++        const auto *items = m_order.value(m_files->filePath(left.parent()));
++        if (items) {
++            const int a = items->index(QUrl::fromLocalFile(m_files->filePath(left)));
++            const int b = items->index(QUrl::fromLocalFile(m_files->filePath(right)));
++            if (a != b) {
++                return b < 0 || (a >= 0 && a < b);
++            }
++        }
++        return left.row() < right.row();
++    }
++
++private:
++    QFileSystemModel *const m_files;
++    DolphinView *const m_view;
++    QHash<QString, KFileItemModel *> m_order;
++    QTimer m_resort;
++};
++
++class FinderColumnView : public QColumnView
++{
++public:
++    explicit FinderColumnView(DolphinView *parent)
++        : QColumnView(parent)
++        , files(new QFileSystemModel(this))
++        , ordering(new FinderColumnSortModel(files, parent))
++    {
++        setObjectName(QStringLiteral("folderColumns"));
++        setFrameShape(QFrame::NoFrame);
++        setSelectionMode(ExtendedSelection);
++        setEditTriggers(NoEditTriggers);
++        setIconSize(QSize(20, 20));
++        setDragEnabled(true);
++        setAcceptDrops(true);
++        setModel(ordering);
++        setColumnWidths({214, 214, 214, 214, 214, 214});
++    }
++
++    void showHiddenFiles(bool show)
++    {
++        files->setFilter(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System | (show ? QDir::Hidden : QDir::Filter(0)));
++    }
++
++    void showDirectory(const QUrl &url)
++    {
++        const QString path = QDir::cleanPath(url.toLocalFile());
++        const QString root = fileInfo(rootIndex()).filePath();
++        const QString relative = QDir(root).relativeFilePath(path);
++        if (root.isEmpty() || relative == QStringLiteral("..") || relative.startsWith(QStringLiteral("../"))) {
++            const QString parent = QFileInfo(path).dir().absolutePath();
++            setRootIndex(ordering->mapFromSource(files->setRootPath(parent)));
++        }
++        sortDirectory(url);
++        const QModelIndex directory = ordering->mapFromSource(files->index(path));
++        if (directory == rootIndex()) {
++            // Rebuild the first column when navigating back to the browser root.
++            selectionModel()->clear();
++            setRootIndex(directory);
++        } else if (directory != currentIndex()) {
++            setCurrentIndex(directory);
++        }
++    }
++
++    void sortDirectory(const QUrl &url)
++    {
++        ordering->setBranch(fileInfo(rootIndex()).filePath(), url.toLocalFile());
++    }
++
++    void stopSorting()
++    {
++        ordering->setBranch({}, {});
++    }
++
++    QFileInfo fileInfo(const QModelIndex &index) const
++    {
++        return files->fileInfo(ordering->mapToSource(index));
++    }
++
++    QUrl fileUrl(const QModelIndex &index) const
++    {
++        return index.isValid() ? QUrl::fromLocalFile(fileInfo(index).filePath()) : QUrl();
++    }
++
++    QList<QUrl> selectedUrls() const
++    {
++        QList<QUrl> urls;
++        for (const auto &index : selectionModel()->selectedIndexes()) {
++            if (index.column() == 0 && index.parent() == currentIndex().parent()) {
++                urls.append(fileUrl(index));
++            }
++        }
++        return urls;
++    }
++
++    void selectMatching(const QRegularExpression &regexp, QItemSelectionModel::SelectionFlags flags)
++    {
++        QScopedValueRollback guard(synchronizing, true);
++        const QModelIndex current = currentIndex();
++        const QModelIndex parent = !current.isValid() ? rootIndex() : (selectedUrls().isEmpty() && fileInfo(current).isDir() ? current : current.parent());
++        QItemSelection matches;
++        for (int row = 0; row < ordering->rowCount(parent); ++row) {
++            const auto index = ordering->index(row, 0, parent);
++            if (regexp.match(fileInfo(index).fileName()).hasMatch()) {
++                matches.select(index, index);
++            }
++        }
++        if (!matches.isEmpty() && current.parent() != parent) {
++            selectionModel()->setCurrentIndex(matches.first().topLeft(), QItemSelectionModel::NoUpdate);
++        }
++        selectionModel()->select(matches, flags);
++    }
++
++    void selectUrls(const QList<QUrl> &urls)
++    {
++        QItemSelection selection;
++        for (const auto &url : urls) {
++            const auto index = ordering->mapFromSource(files->index(url.toLocalFile()));
++            if (index.isValid()) {
++                if (selection.isEmpty()) {
++                    setCurrentIndex(index);
++                }
++                selection.select(index, index);
++            }
++        }
++        if (!selection.isEmpty()) {
++            selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect);
++        }
++    }
++
++    bool synchronizing = false;
++    std::function<void(const QPoint &, const QModelIndex &, const QModelIndex &)> contextMenu;
++    std::function<void(const QUrl &, QDropEvent *)> drop;
++    std::function<void(const QModelIndex &)> middleClick;
++
++protected:
++    QAbstractItemView *createColumn(const QModelIndex &root) override
++    {
++        auto *column = QColumnView::createColumn(root);
++        column->setFrameShape(QFrame::NoFrame);
++        column->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
++        column->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
++        column->setStyleSheet(
++            QStringLiteral("QListView {border: 0; border-right: 1px solid palette(midlight); padding: 3px 1px;} "
++                           "QListView::item {min-height: 25px; padding: 0px 3px;} "
++                           "QScrollBar:vertical {background:transparent; width:6px; margin:0;} "
++                           "QScrollBar::handle:vertical {background:rgba(128,128,128,120); min-height:22px; border-radius:3px;} "
++                           "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {height:0;} "
++                           "QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {background:transparent;}"));
++        column->setAcceptDrops(true);
++        column->viewport()->installEventFilter(this);
++        return column;
++    }
++
++    bool eventFilter(QObject *watched, QEvent *event) override
++    {
++        const auto viewport = qobject_cast<QWidget *>(watched);
++        auto *column = viewport ? qobject_cast<QAbstractItemView *>(viewport->parentWidget()) : nullptr;
++        if (!column || column == this || viewport != column->viewport()) {
++            return QColumnView::eventFilter(watched, event);
++        }
++        if (event->type() == QEvent::ContextMenu && contextMenu) {
++            const auto *menu = static_cast<QContextMenuEvent *>(event);
++            const auto index = menu->reason() == QContextMenuEvent::Keyboard ? column->currentIndex() : column->indexAt(menu->pos());
++            if (index.isValid() && (index.parent() != currentIndex().parent() || !selectionModel()->isSelected(index))) {
++                setCurrentIndex(index);
++                selectionModel()->select(index, QItemSelectionModel::ClearAndSelect);
++            } else if (!index.isValid()) {
++                clearSelection();
++            }
++            contextMenu(menu->globalPos(), index, column->rootIndex());
++            return true;
++        }
++        if (event->type() == QEvent::MouseButtonRelease && middleClick) {
++            auto *mouse = static_cast<QMouseEvent *>(event);
++            if (mouse->button() == Qt::MiddleButton) {
++                const auto index = column->indexAt(mouse->position().toPoint());
++                if (index.isValid()) {
++                    middleClick(index);
++                    return true;
++                }
++            }
++        }
++        if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove || event->type() == QEvent::Drop) {
++            auto *drag = static_cast<QDropEvent *>(event);
++            if (drag->mimeData()->hasUrls() && drop) {
++                if (event->type() == QEvent::Drop) {
++                    const auto index = column->indexAt(drag->position().toPoint());
++                    drop(fileUrl(index.isValid() && fileInfo(index).isDir() ? index : column->rootIndex()), drag);
++                }
++                drag->acceptProposedAction();
++                return true;
++            }
++        }
++        return QColumnView::eventFilter(watched, event);
++    }
++private:
++    QFileSystemModel *const files;
++    FinderColumnSortModel *const ordering;
++};

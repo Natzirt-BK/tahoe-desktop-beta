@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Id": "tahoe-finder-open",
+        "Name": "Finder Open Selection",
+        "Description": "Open the Finder selection with Meta+Down and tile other windows to the bottom",
+        "Version": "1.0",
+        "License": "GPL-2.0-or-later"
+    },
+    "KPackageStructure": "KWin/Script",
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

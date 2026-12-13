@@ -1,0 +1,700 @@
+/* Separate toolbar and tab row. Narrow windows, vertical tabs, toolbar
+   customization and browser fullscreen use Firefox's adaptive layout. */
+
+@media (min-width: 740px) {
+  :root:not([customizing], [customize-exiting], [inFullscreen], [chromehidden~="toolbar"])
+    #navigator-toolbox:has(> #TabsToolbar:not([collapsed="true"], [hidden]) #tabbrowser-tabs[orient="horizontal"]) {
+    --slate-surface: light-dark(#f1f2f4, #292a2d);
+    --slate-field: light-dark(#fcfcfd, #36373b);
+    --slate-tab: light-dark(#e2e3e6, #44454a);
+    --slate-ink: light-dark(#28292d, #f0f0f2);
+    --slate-border: light-dark(#ccccd1, #55565b);
+    --slate-hover: light-dark(#e4e5e8, #3d3e43);
+
+    position: relative;
+    display: flex !important;
+    flex-direction: column !important;
+    background: var(--slate-surface) !important;
+    color: var(--slate-ink) !important;
+    border-bottom: 1px solid var(--slate-border) !important;
+
+    > #toolbar-menubar {
+      order: 0;
+      min-height: 0 !important;
+      block-size: 0 !important;
+      overflow: hidden !important;
+    }
+
+    > #nav-bar,
+    > #TabsToolbar {
+      flex: none;
+      min-inline-size: 0 !important;
+      min-block-size: 32px !important;
+      align-items: center !important;
+      background: transparent !important;
+      color: var(--slate-ink) !important;
+      border: 0 !important;
+      box-shadow: none !important;
+      --toolbarbutton-icon-fill: var(--slate-ink);
+      --toolbarbutton-hover-background: var(--slate-hover);
+      --toolbarbutton-active-background: var(--slate-tab);
+    }
+
+    > #nav-bar {
+      order: 1;
+      position: relative;
+      padding-inline: 93px 3px !important;
+
+      > .titlebar-buttonbox-container {
+        order: -1 !important;
+        margin-inline-end: 8px !important;
+      }
+
+      #back-button { list-style-image: url("navigation-back.svg") !important; }
+      #forward-button { list-style-image: url("navigation-forward.svg") !important; }
+      /* Safari Tahoe groups back and forward in a single thin capsule.
+         These remain the native Firefox navigation controls. */
+      :is(#back-button, #forward-button) {
+        appearance: none !important;
+        box-sizing: border-box !important;
+        min-width: 28px !important;
+        width: 28px !important;
+        height: 26px !important;
+        min-height: 0 !important;
+        margin-inline: 0 !important;
+        padding: 0 !important;
+        border: 1px solid var(--slate-border) !important;
+        background: light-dark(rgb(255 255 255 / 62%), rgb(40 40 41 / 85%)) !important;
+      }
+      #back-button {
+        border-radius: 999px 0 0 999px !important;
+        border-inline-end: 0 !important;
+      }
+      #forward-button {
+        border-radius: 0 999px 999px 0 !important;
+        margin-inline-end: 6px !important;
+      }
+      :is(#back-button, #forward-button):hover:not([disabled]) {
+        background: var(--slate-hover) !important;
+      }
+      :is(#back-button, #forward-button) > .toolbarbutton-icon {
+        width: 16px !important;
+        height: 16px !important;
+        padding: 0 !important;
+        margin: auto !important;
+        background: transparent !important;
+        outline: 0 !important;
+        box-shadow: none !important;
+      }
+      :is(#back-button, #forward-button)[disabled] > .toolbarbutton-icon {
+        opacity: .43 !important;
+      }
+      /* Keep the real sidebar toggle navigable when added in Customize Toolbar. */
+      #sidebar-button {
+        min-width: 26px !important;
+        min-height: 26px !important;
+        margin-inline-end: 3px !important;
+      }
+
+      :is(#back-button, #forward-button) > .toolbarbutton-icon {
+        -moz-context-properties: fill;
+        fill: var(--toolbarbutton-icon-fill, currentColor);
+        border-radius: 8px !important;
+      }
+
+      #nav-bar-customization-target > toolbarspring:not(#vertical-spacer) {
+        max-inline-size: 6px !important;
+      }
+
+      #nav-bar-customization-target { position: static !important; align-items: center !important; min-height: 32px !important; }
+      #urlbar-container {
+        position: absolute !important;
+        inset-inline: 0 !important;
+        margin-inline: auto !important;
+        inline-size: min(54%, 760px, calc(100% - 530px)) !important;
+        z-index: 4;
+      }
+      #urlbar-container + * { margin-inline-start: auto !important; }
+      #urlbar:not([focused], [open]) #urlbar-input { text-align: center; }
+
+      #urlbar-container, #urlbar {
+        min-inline-size: 0 !important;
+      }
+
+      @media (forced-colors: none) {
+        #urlbar {
+          --urlbar-input-growth-open-inline: 0px;
+          --urlbar-input-growth-open-block: 0px;
+          --urlbar-border-radius: 999px;
+        }
+        #urlbar > .urlbar-background {
+          inset: 0 !important;
+          clip-path: none !important;
+          background: var(--slate-field) !important;
+          border: 1px solid var(--slate-border) !important;
+          border-radius: 999px !important;
+          outline: none !important;
+          box-shadow: none !important;
+        }
+        #urlbar[focused]:is(:not([suppress-focus-border]), [usertyping], [open]) > .urlbar-background {
+          box-shadow: 0 0 0 2px light-dark(#689cf0, #689adc) !important;
+        }
+        #urlbar > .urlbar-input-container {
+          outline: none !important;
+        }
+        #urlbar-input::selection {
+          background-color: light-dark(#b5d7ff, #395d84) !important;
+          color: var(--slate-ink) !important;
+        }
+      }
+    }
+
+    > #TabsToolbar {
+      order: 2;
+      position: static !important;
+      padding-inline: 8px !important;
+      min-block-size: 32px !important;
+
+      > .titlebar-buttonbox-container {
+        position: absolute !important;
+        inset-inline-start: 14.5px;
+        top: 1px;
+        z-index: 5;
+        margin: 0 !important;
+      }
+
+      > .toolbar-items,
+      #TabsToolbar-customization-target,
+      #tabbrowser-tabs {
+        min-inline-size: 0 !important;
+        align-items: center !important;
+      }
+
+      > .titlebar-spacer[type="pre-tabs"] {
+        min-inline-size: 10px !important;
+      }
+
+      .tab-background {
+        border-radius: 9px !important;
+        box-shadow: none !important;
+      }
+
+      .tabbrowser-tab[visuallyselected] .tab-background,
+      .tabbrowser-tab[multiselected] .tab-background {
+        background-color: var(--slate-tab) !important;
+        outline: 1px solid var(--slate-border) !important;
+        outline-offset: -1px !important;
+      }
+
+      .tabbrowser-tab[visuallyselected] {
+        color: var(--slate-ink) !important;
+      }
+    }
+
+    > #PersonalToolbar {
+      order: 3;
+    }
+
+    /* Firefox inserts browser-wide and tab notifications in this toolbar.
+       Keep them below the browser controls when the toolbars are reordered. */
+    > #notifications-toolbar {
+      order: 4;
+    }
+  }
+}
+
+@media (min-width: 740px) and (forced-colors: none) {
+  #TabsToolbar .titlebar-buttonbox {
+    align-items: center;
+    gap: 0;
+  }
+
+  #TabsToolbar .titlebar-button {
+    appearance: none !important;
+    position: relative !important;
+    min-width: 0 !important;
+    width: 23px !important;
+    height: 30px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: radial-gradient(circle, var(--window-control) 6.4px,
+      color-mix(in srgb, var(--window-control) 85%, black) 6.9px, transparent 7.5px) center / 100% 100% no-repeat !important;
+    color: #27272b !important;
+  }
+
+  #TabsToolbar .titlebar-close { --window-control: #fe5c60; order: -3 !important; }
+  #TabsToolbar .titlebar-min { --window-control: #fac800; order: -2 !important; }
+  #TabsToolbar :is(.titlebar-max, .titlebar-restore) { --window-control: #35c759; order: -1 !important; }
+  #TabsToolbar .titlebar-button .toolbarbutton-icon {
+    position: absolute !important;
+    inset: 0 !important;
+    margin: auto !important;
+    list-style-image: none !important;
+    background: var(--window-glyph) center / contain no-repeat !important;
+    pointer-events: none;
+    opacity: 0;
+    width: 9px !important;
+    height: 9px !important;
+    padding: 0 !important;
+  }
+  #TabsToolbar .titlebar-buttonbox:hover .toolbarbutton-icon,
+  #TabsToolbar .titlebar-button:focus-visible .toolbarbutton-icon { opacity: 1; } 
+  :root:-moz-window-inactive #TabsToolbar .titlebar-buttonbox:not(:hover) .titlebar-button { filter: grayscale(1) brightness(.96); }
+  #TabsToolbar .titlebar-button:active { filter: brightness(.90); }
+  #TabsToolbar .titlebar-close { --window-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 2l6 6M8 2L2 8' stroke='%2327272b' stroke-width='1.3' stroke-linecap='round'/%3E%3C/svg%3E"); }
+  #TabsToolbar .titlebar-min { --window-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.5 5h7' stroke='%2327272b' stroke-width='1.3' stroke-linecap='round'/%3E%3C/svg%3E"); }
+  #TabsToolbar :is(.titlebar-max,.titlebar-restore) { --window-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.3 1.3h5l-5 5zM8.7 8.7h-5l5-5z' fill='%2327272b'/%3E%3C/svg%3E"); }
+}
+
+/* Keep the window alpha channel open behind the toolbar. Browser content,
+   address suggestions and accessibility modes retain their own surfaces. */
+@media (min-width: 740px) and (forced-colors: none) and (prefers-reduced-transparency: no-preference) {
+  #main-window:has(#tabbrowser-tabs[orient="horizontal"]):not([customizing], [inFullscreen]) {
+    background-color: transparent !important;
+
+    > body { background: transparent !important; }
+
+    #navigator-toolbox {
+      --slate-surface: light-dark(rgb(246 247 249 / 79%), rgb(37 38 42 / 78%)) !important;
+      background-image: linear-gradient(to bottom, rgb(255 255 255 / 9%), transparent 65%) !important;
+      box-shadow: inset 0 1px rgb(255 255 255 / 12%);
+    }
+    #nav-bar #urlbar:not([focused], [open]) > .urlbar-background {
+      background: light-dark(rgb(252 252 253 / 76%), rgb(55 56 60 / 82%)) !important;
+    }
+    #browser { background-color: var(--toolbar-bgcolor, Canvas); }
+  }
+}
+
+@media (min-width: 740px) {
+  #urlbar[open] .urlbarView:popover-open {
+    --slate-results-width: clamp(420px, anchor-size(width), calc(100vw - 16px));
+    position-area: none !important;
+    inset: auto !important;
+    top: calc(anchor(bottom) + 6px) !important;
+    left: clamp(8px, calc(anchor(center) - var(--slate-results-width) / 2),
+      calc(100vw - var(--slate-results-width) - 8px)) !important;
+    inline-size: var(--slate-results-width) !important;
+    box-sizing: border-box;
+    margin: 0 !important;
+  }
+}
+
+@media (min-width: 740px) and (forced-colors: none) {
+  #urlbar[open] .urlbarView:popover-open .urlbarView-background {
+    inset: 0 !important;
+    clip-path: none !important;
+    border-radius: 16px !important;
+    border: 1px solid var(--slate-border) !important;
+    background-color: light-dark(#f8f8fa, #303136) !important;
+    box-shadow: 0 6px 18px rgb(0 0 0 / 18%) !important;
+  }
+}
+
+/* A toolbar-density switch selects this single-row layout. Use the regular
+   toolbar for narrow windows, pinned tabs, and toolbar customization. */
+@media (min-width: 900px) {
+  @supports (position-anchor: --active-browser-tab) {
+    :root[uidensity="compact"]:not([customizing], [customize-exiting], [inFullscreen], [chromehidden~="toolbar"])
+      #navigator-toolbox:has(> #TabsToolbar:not([collapsed="true"], [hidden]) #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab[visuallyselected]:not([pinned])) {
+      display: grid !important;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: 0px 32px auto auto;
+      --compact-leading: 245px;
+      --compact-trailing: 118px;
+
+      > #toolbar-menubar { grid-row: 1; }
+      > #PersonalToolbar { grid-row: 3; }
+      > #notifications-toolbar { grid-row: 4; }
+
+      > #TabsToolbar,
+      > #nav-bar {
+        grid-area: 2 / 1;
+        height: 32px !important;
+        min-height: 0 !important;
+      }
+
+      > #TabsToolbar {
+        position: relative !important;
+        padding-inline: var(--compact-leading) var(--compact-trailing) !important;
+        z-index: 1;
+
+        .tabbrowser-tab[visuallyselected]:not([pinned]) {
+          anchor-name: --active-browser-tab;
+          min-inline-size: 222px !important;
+          /* Keep the address field available as its selected tab enters. */
+          @media (prefers-reduced-motion: no-preference) {
+            --tab-width-transition: max-width 100ms ease-out !important;
+          }
+        }
+        .tabbrowser-tab[visuallyselected]:not([pinned]) .tab-label-container,
+        .tabbrowser-tab[visuallyselected]:not([pinned]) .tab-icon-stack {
+          opacity: 0;
+        }
+
+        > .titlebar-buttonbox-container { top: 1px; }
+      }
+
+      > #nav-bar {
+        position: static !important;
+        z-index: 2;
+        pointer-events: none;
+        #nav-bar-customization-target > toolbarbutton,
+        #nav-bar-customization-target > toolbaritem,
+        > #PanelUI-button,
+        > #nav-bar-overflow-button {
+          pointer-events: auto;
+        }
+
+        #urlbar-container {
+          position-anchor: --active-browser-tab;
+          inset-inline: auto !important;
+          inset-inline-start: calc(anchor(start) + 4px) !important;
+          top: anchor(center);
+          transform: translateY(-50%);
+          margin-inline: 0 !important;
+          inline-size: calc(anchor-size(inline) - 38px) !important;
+          min-inline-size: 0 !important;
+        }
+        #urlbar:not([focused], [open]) #urlbar-input { text-align: start; }
+      }
+    }
+  }
+}
+
+/* Keep popup content legible over pages with strong contrast. */
+@media not (forced-colors: active) {
+  :is(panel[type="arrow"], menupopup) {
+    --panel-background-color: light-dark(#f7f7f9, #303137) !important;
+    --panel-text-color: light-dark(#25262a, #f0f0f2) !important;
+    --panel-border-color: light-dark(#cdced3, #575860) !important;
+    --panel-border-radius: 12px !important;
+  }
+}
+
+/* Fade in address results when Firefox opens the panel. */
+@media (min-width: 740px) and (prefers-reduced-motion: no-preference) {
+  :root:not([customizing], [customize-exiting],
+             [inFullscreen], [chromehidden~="toolbar"])
+    #navigator-toolbox:has(> #TabsToolbar:not([collapsed="true"], [hidden]) #tabbrowser-tabs[orient="horizontal"])
+    #urlbar[open] .urlbarView:popover-open {
+    animation: tahoe-address-results-in 300ms cubic-bezier(.246,.205,.176,.978) both;
+  }
+}
+
+@keyframes tahoe-address-results-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Let horizontal Standard tabs share the row at comfortable window widths. */
+@media (min-width: 900px) {
+  :root:not([uidensity], [customizing], [customize-exiting],
+             [inFullscreen], [chromehidden~="toolbar"])
+    #tabbrowser-tabs[orient="horizontal"] {
+    --tab-max-width: 100vw !important;
+  }
+}
+
+/* Animate each tab's share of the available width as tabs enter and leave. */
+@media (min-width: 900px) and (prefers-reduced-motion: no-preference) {
+  :root:not([uidensity], [customizing], [customize-exiting],
+             [inFullscreen], [chromehidden~="toolbar"])
+    #tabbrowser-tabs[orient="horizontal"] {
+    --tab-width-transition: min-width 220ms ease-out, max-width 220ms ease-out,
+      flex-grow 220ms cubic-bezier(.305,1,.7,.934) !important;
+
+    .tabbrowser-tab:not([pinned], [fadein]) {
+      flex-grow: 0 !important;
+      --tab-width-transition: min-width 220ms ease-out, max-width 220ms ease-out,
+        flex-grow 220ms cubic-bezier(.29,.817,.281,.936) !important;
+    }
+  }
+}
+
+/* Keep Firefox’s snapshot transition for sidebars. Only customize tab dragging here. */
+@media (min-width: 740px) and (prefers-reduced-motion: no-preference) {
+  :root:not([uidensity], [customizing], [inFullscreen]) #tabbrowser-tabs[orient="horizontal"] {
+    --tab-dragover-transition: transform 300ms cubic-bezier(.22,.96,.36,1) !important;
+  }
+}
+
+/* Tahoe horizontal toolbar. Keep Firefox's normal layout in customization,
+   fullscreen, narrow windows and vertical tabs. */
+@media (min-width: 740px) {
+  :root:not([uidensity], [customizing], [customize-exiting], [inFullscreen], [chromehidden~="toolbar"])
+    #navigator-toolbox:has(> #TabsToolbar:not([collapsed="true"], [hidden]) #tabbrowser-tabs[orient="horizontal"]) {
+    /* The traffic lights are absolutely positioned children of TabsToolbar.
+       Collapse only the row and its items. Preserve controls on special tabs. */
+    @media (forced-colors: none) {
+      border-bottom: 0 !important;
+      ~ #browser .browserContainer:not([splitview]) { border-top-width: 0 !important; }
+      &:has(> #nav-bar #new-tab-button) > #TabsToolbar {
+        flex: none !important; max-height:36px !important;
+        > .toolbar-items {
+          max-height: min(100%, 32px) !important;
+          clip-path: inset(0);
+        }
+        /* Safari shows the first pair fully laid out in one frame. Subsequent
+           tabs keep their width transition, including while the third closes. */
+        transition: none !important;
+        #tabbrowser-arrowscrollbox:not(:has(tab-group, .tabbrowser-tab[pinned], .tabbrowser-tab:nth-child(3 of .tabbrowser-tab:not([hidden])))) > .tabbrowser-tab:not([pinned],[closing]) {
+          --tab-width-transition: min-width 1ms linear, max-width 1ms linear, flex-grow 1ms linear !important;
+          &[fadein] { --tab-width-transition: none !important; }
+        }
+        &:has(#tabbrowser-arrowscrollbox > .tabbrowser-tab[visuallyselected]:not([hidden],[pinned],[soundplaying],[muted],[sharing],[pictureinpicture],[attention])):not(:has(tab-group, .tabbrowser-tab:not([visuallyselected],[hidden],[closing]), #tabbrowser-tabs:focus-within, #tabbrowser-tabs[movingtab])) {
+          min-height:0 !important; max-height:0 !important;
+          > .toolbar-items { opacity: 0; visibility: hidden; pointer-events: none; }
+        }
+      }
+
+      /* Match the Start Page wash without enabling transparent web content. */
+      &:has(.tabbrowser-tab[visuallyselected][image="chrome://branding/content/icon32.png"]):has(#urlbar[pageproxystate="invalid"]) {
+        > #nav-bar #stop-reload-button:not(:has(#stop-button[displaystop])) { visibility: hidden !important; }
+        @media (prefers-reduced-transparency: no-preference) {
+          --slate-surface: light-dark(#eeeded,#262626) !important;
+          isolation: isolate;
+          &::before {
+            content: "";
+            position: absolute;
+            pointer-events: none;
+            z-index: -1;
+            inset: -60px auto auto -60px;
+            width: calc(25vw + 30px);
+            height: calc(25vh + 30px);
+            transform-origin: top left;
+            transform: scale(4);
+            background: linear-gradient(#efeeeddb,#efeeeddb), linear-gradient(140deg, #acd6ea, #ccd2ec 55%, #edd8c6) center / cover no-repeat;
+            filter: blur(8.75px) saturate(.45);
+            @media (prefers-color-scheme: dark) {
+              background: linear-gradient(#242321e8,#242321e8), linear-gradient(140deg, #163b51, #2c3051 55%, #52374a) center / cover no-repeat;
+            }
+          }
+        }
+      }
+    }
+    /* Center short titles with their icons. Keep the close hit area at the edge.
+       Crowded, pinned and media tabs retain Firefox's sizing and ordering. */
+    > #TabsToolbar {
+      > .titlebar-spacer { display: none !important; }
+      #tabbrowser-tabs:not([overflow]) .tabbrowser-tab:not([pinned],[soundplaying],[muted],[sharing],[pictureinpicture]) {
+        .tab-label-container { max-width: max-content !important; }
+        .tab-content:has(> .tab-close-button) {
+          padding-inline-start: 24px !important;
+          > .tab-icon-stack { margin-inline-start: auto !important; }
+          > .tab-close-button { margin-inline-start: auto !important; }
+        }
+      }
+    }
+    > #TabsToolbar {
+      > .titlebar-buttonbox-container { top: 11px !important; }
+      min-height: 36px !important;
+      height: 36px !important;
+      --tab-min-height: 28px !important;
+      --tab-block-margin: 2px !important;
+      > .toolbar-items, #tabbrowser-tabs, #TabsToolbar-customization-target,
+      #tabbrowser-arrowscrollbox, .tabbrowser-tab, .tab-stack {
+        height:32px !important; min-height:0 !important;
+        max-height:32px !important;
+      }
+      .tab-content { height:32px !important; }
+      .tab-background { height:28px !important; min-height:0 !important; }
+      .tab-background {
+        border-radius: 16px !important;
+        margin-block: 2px !important;
+      }
+      #tabbrowser-tabs {
+        background: light-dark(rgb(0 0 0 / 5%),rgb(255 255 255 / 7%)) !important;
+        border-radius: 16px !important;
+      }
+      .tabbrowser-tab[visuallyselected] .tab-background {
+        background-color: light-dark(#fff,#525253) !important;
+      }
+      #TabsToolbar-customization-target > toolbarspring { max-inline-size:0 !important; }
+      .tabbrowser-tab:not([pinned]) .tab-label-container { justify-content: center !important; }
+      .tabbrowser-tab:not([pinned]) .tab-content { justify-content: center !important; }
+      .tabbrowser-tab:not([pinned]) .tab-label { text-align: center; }
+    }
+    > #nav-bar {
+      height: 52px !important;
+      #urlbar-container { --urlbar-height: 36px !important; }
+      #urlbar { min-height: 36px !important; }
+      #urlbar-input { font-weight: 500 !important; }
+      min-height: 52px !important;
+      padding-inline-start: 96px !important;
+      --tahoe-rim: light-dark(rgb(0 0 0 / 13%),rgb(255 255 255 / 16%));
+      --tahoe-capsule: light-dark(rgb(255 255 255 / 65%),rgb(42 42 44 / 74%));
+      #nav-bar-customization-target { align-items:center !important; }
+      :is(#back-button,#forward-button,#sidebar-button,#alltabs-button,#share-tab-button,#new-tab-button,#firefox-view-button) {
+        appearance: none !important;
+        box-sizing: border-box !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 36px !important;
+        min-width: 36px !important;
+        height: 36px !important;
+        min-height: 36px !important;
+        border: 1px solid var(--tahoe-rim) !important;
+        background: var(--tahoe-capsule) !important;
+        border-radius: 18px !important;
+      }
+      :is(#back-button,#forward-button,#sidebar-button,#alltabs-button,#share-tab-button,#new-tab-button,#firefox-view-button) > :is(.toolbarbutton-icon,.toolbarbutton-badge-stack) {
+        padding: 0 !important;
+        margin: auto !important;
+        background: transparent !important;
+        width: 18px !important;
+        height: 18px !important;
+        fill: var(--slate-ink) !important;
+        -moz-context-properties: fill;
+      }
+      :is(#back-button,#forward-button)[disabled] > .toolbarbutton-icon { opacity: .60 !important; }
+      :is(#back-button,#forward-button,#sidebar-button,#alltabs-button,#share-tab-button,#new-tab-button,#firefox-view-button):hover:not([disabled]) {
+        background: var(--slate-hover) !important;
+      }
+      :is(#back-button,#forward-button,#sidebar-button,#alltabs-button,#share-tab-button,#new-tab-button,#firefox-view-button):is([open],[checked],:active):not([disabled]) {
+        background: var(--slate-tab) !important;
+      }
+      :is(#sidebar-button:has(+ #alltabs-button),#back-button:has(+ #forward-button),#new-tab-button:has(+ #firefox-view-button)) {
+        border-radius:18px 0 0 18px !important;
+        border-right:0 !important;
+      }
+      :is(#sidebar-button + #alltabs-button,#back-button + #forward-button,#new-tab-button + #firefox-view-button) {
+        border-radius:0 18px 18px 0 !important;
+        border-left:0 !important;
+        margin-inline-end:8px !important;
+      }
+      /* Keep the native Share menu. Join the controls only in this order. */
+      #share-tab-button:has(+ #new-tab-button + #firefox-view-button) {
+        border-radius:18px 0 0 18px !important;
+        border-right:0 !important;
+      }
+      #share-tab-button + #new-tab-button:has(+ #firefox-view-button) {
+        border-radius:0 !important;
+        border-left:0 !important;
+      }
+      #share-tab-button > .toolbarbutton-icon {
+        border-radius:0 !important;
+        list-style-image:none !important;
+        background-color:light-dark(#353539,#f0f0f2) !important;
+        mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.55' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 6.8H5.5A2.5 2.5 0 0 0 3 9.3v6.4a2.5 2.5 0 0 0 2.5 2.5h9a2.5 2.5 0 0 0 2.5-2.5V9.3a2.5 2.5 0 0 0-2.5-2.5H13M10 12V1.4M6.9 4.5 10 1.4l3.1 3.1'/%3E%3C/svg%3E") center / contain no-repeat !important;
+      }
+      &:has(#urlbar[pageproxystate="invalid"]) #share-tab-button:not(:hover,[open]) > .toolbarbutton-icon {
+        opacity:.36 !important;
+      }
+      /* Preserve native scrolling and origin visibility on long addresses. */
+      #urlbar[pageproxystate="valid"]:not([focused],[open],[usertyping],[textoverflow]) #urlbar-input {
+        text-align: center !important;
+      }
+      #sidebar-button { width:38px !important; min-width:38px !important; }
+      #alltabs-button { width:29px !important; min-width:29px !important; }
+      #sidebar-button .toolbarbutton-icon { list-style-image:none !important; background-color:light-dark(#353539,#f0f0f2) !important; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2220%22%20height%3D%2220%22%20viewBox%3D%220%200%2020%2020%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.45%22%3E%3Crect%20x%3D%221.4%22%20y%3D%222.6%22%20width%3D%2217.2%22%20height%3D%2214.8%22%20rx%3D%223%22/%3E%3Cpath%20d%3D%22M7.1%203v14M3.8%206h.9M3.8%208.5h.9M3.8%2011h.9%22/%3E%3C/svg%3E") center / contain no-repeat !important; }
+      #alltabs-button .toolbarbutton-icon { list-style-image:none !important; background-color:light-dark(#353539,#f0f0f2) !important; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2220%22%20height%3D%2220%22%20viewBox%3D%220%200%2020%2020%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.45%22%3E%3Cpath%20d%3D%22M5%208l5%205%205-5%22%20stroke-width%3D%222.1%22/%3E%3C/svg%3E") center / contain no-repeat !important; }
+      #new-tab-button .toolbarbutton-icon { list-style-image:none !important; background-color:light-dark(#353539,#f0f0f2) !important; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2220%22%20height%3D%2220%22%20viewBox%3D%220%200%2020%2020%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.45%22%3E%3Cpath%20d%3D%22M10%203v14M3%2010h14%22%20stroke-width%3D%221.7%22/%3E%3C/svg%3E") center / contain no-repeat !important; }
+      /* The glyph has square corners. Only the surrounding button is rounded. */
+      #firefox-view-button .toolbarbutton-icon {
+        border-radius:0 !important;
+        list-style-image:none !important; background-color:light-dark(#353539,#f0f0f2) !important; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2220%22%20height%3D%2220%22%20viewBox%3D%220%200%2020%2020%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.45%22%3E%3Crect%20x%3D%226%22%20y%3D%226%22%20width%3D%2212%22%20height%3D%2212%22%20rx%3D%222.7%22/%3E%3Cpath%20d%3D%22M4%2013H3.8A2.2%202.2%200%200%201%202%2010.8V4.4Q2%202%204.5%202H11q2%200%202%202%22/%3E%3C/svg%3E") center / contain no-repeat !important; }
+      #back-button .toolbarbutton-icon { list-style-image:none !important; background-color:light-dark(#353539,#f0f0f2) !important; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2220%22%20height%3D%2220%22%20viewBox%3D%220%200%2020%2020%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.45%22%3E%3Cpath%20d%3D%22M12.8%203.5L6.4%2010l6.4%206.5%22%20stroke-width%3D%221.7%22/%3E%3C/svg%3E") center / contain no-repeat !important; }
+      #forward-button .toolbarbutton-icon { list-style-image:none !important; background-color:light-dark(#353539,#f0f0f2) !important; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2220%22%20height%3D%2220%22%20viewBox%3D%220%200%2020%2020%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%221.45%22%3E%3Cpath%20d%3D%22M7.2%203.5l6.4%206.5-6.4%206.5%22%20stroke-width%3D%221.7%22/%3E%3C/svg%3E") center / contain no-repeat !important; }
+      :is(#back-button,#forward-button,#sidebar-button,#alltabs-button,#share-tab-button,#new-tab-button,#firefox-view-button) .toolbarbutton-icon {
+        -moz-context-properties: fill !important;
+        fill: light-dark(#353539,#f0f0f2) !important;
+        padding: 0 !important;
+        width: 19px !important;
+        height: 19px !important;
+      }
+      #alltabs-button .toolbarbutton-icon { width:14px !important; height:14px !important; }
+      #back-button, #forward-button { opacity: 1 !important; }
+      #back-button::after {
+        content: "";
+        position: absolute;
+        inset-inline-end: 0;
+        width: 1px;
+        height: 16px;
+        background: var(--tahoe-rim);
+      }
+      #back-button { position: relative; }
+      @media (max-width: 920px) {
+        #back-button, #forward-button, #share-tab-button, #new-tab-button, #firefox-view-button { width:30px !important; min-width:30px !important; }
+      }
+      #urlbar-container {
+        position: relative !important;
+        inset-inline: auto !important;
+        margin-inline: auto !important;
+        max-inline-size: round(up, 41vw, 1px) !important;
+        inline-size: auto !important;
+      }
+      #urlbar-container + * { margin-inline-start: 0 !important; }
+      /* Reserve symmetric space only with the tested buttons. Let Firefox
+         negotiate space if the user adds another toolbar item. */
+      #nav-bar-customization-target:not(:has(> :not(#back-button,#forward-button,#stop-reload-button,#vertical-spacer,#urlbar-container,#reset-pbm-toolbar-button,#unified-extensions-button,#sidebar-button,#alltabs-button,#share-tab-button,#new-tab-button,#firefox-view-button,[hidden]))) {
+        > #urlbar-container {
+          position: absolute !important;
+          inset-inline: 0 !important;
+          inline-size: min(round(up, 41vw, 1px), calc(100% - 590px)) !important;
+        }
+        > #urlbar-container + * { margin-inline-start:auto !important; }
+        /* Keep Firefox's Stop/Reload action and shortcuts. Only dock it in a
+           centered, wide field. Reserve its own space beside page actions. */
+        @media (min-width: 1050px) and (forced-colors: none) {
+          &:has(> #stop-reload-button):has(> #urlbar-container) {
+            > #stop-reload-button {
+              position: absolute !important;
+              inset-inline-end: calc(50% - round(up, 41vw, 1px) / 2 + 2px);
+              top: 10px;
+              z-index: 5;
+              margin: 0 !important;
+            }
+            > #urlbar-container .urlbar-input-container {
+              padding-inline-end: 39px !important;
+            }
+          }
+        }
+
+      }
+    }
+  }
+}
+/* Leave enough room for the anchored Compact address when the tab controls
+   live in the navigation toolbar. */
+@media (min-width: 900px) {
+  :root[uidensity="compact"] #navigator-toolbox:has(#nav-bar #new-tab-button) {
+    --compact-leading: 292px !important;
+    --compact-trailing: 186px !important;
+    &:has(#nav-bar #share-tab-button) { --compact-trailing: 224px !important; }
+  }
+}
+@media (min-width:740px) and (max-width:919px) {
+  :root:not([uidensity], [customizing], [customize-exiting], [inFullscreen], [chromehidden~="toolbar"])
+    #navigator-toolbox:has(> #TabsToolbar:not([collapsed="true"], [hidden]) #tabbrowser-tabs[orient="horizontal"]) > #nav-bar {
+      --tahoe-reserve:528px;
+      #sidebar-button { min-width:32px !important; width:32px !important; }
+      #alltabs-button { min-width:24px !important; width:24px !important; }
+      #sidebar-button + #alltabs-button, #back-button + #forward-button {margin-inline-end:4px !important;}
+      #nav-bar-customization-target > #urlbar-container { max-inline-size:min(round(up, 41vw, 1px),calc(100vw - 528px)) !important; }
+  }
+}
+
+/* Keep the end of an overflowing horizontal tab strip aligned while its
+   selected last tab changes size. Other scroll boxes keep native behavior. */
+@media (min-width:740px) and (prefers-reduced-motion: no-preference) {
+  :root:not([customizing],[inFullscreen],[verticaltabs]) #tabbrowser-tabs[orient="horizontal"]
+  #tabbrowser-arrowscrollbox:has(.tabbrowser-tab[visuallyselected]:last-of-type) {
+    --tahoe-end-scroll: auto;
+  }
+  scrollbox[part="scrollbox"][smoothscroll="true"] {
+    scroll-behavior:var(--tahoe-end-scroll, revert) !important;
+  }
+}
+@media (min-width:740px) and (forced-colors:none) and (prefers-reduced-transparency:no-preference) {
+  #main-window:not([uidensity],[privatebrowsingmode],[inFullscreen],[customizing],[verticaltabs]):has(
+    .tabbrowser-tab[visuallyselected][image="chrome://branding/content/icon32.png"]:not([busy])
+  ):has(#urlbar[pageproxystate="invalid"]):not(:has(#tabbrowser-tabpanels[splitview])) {
+    #navigator-toolbox::before { opacity:.92; }
+    #navigator-toolbox { --slate-surface: transparent !important; }
+    #browser { background:transparent !important; }
+    #tabbrowser-tabpanels > .browserSidebarContainer.deck-selected > .browserContainer {
+      opacity:.92 !important;
+    }
+  }
+}

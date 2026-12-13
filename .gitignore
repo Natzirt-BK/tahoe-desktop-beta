@@ -1,0 +1,9 @@
+/build/
+*.so
+*.o
+*.ja
+*.log
+*.jpg
+*.png
+.env*
+__pycache__/

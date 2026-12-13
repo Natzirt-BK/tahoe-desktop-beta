@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Id": "tahoe-hide-app",
+        "Name": "Hide Application",
+        "Description": "Hide an application's open windows and restore them together on activation",
+        "Version": "1.0",
+        "License": "MIT"
+    },
+    "KPackageStructure": "KWin/Script",
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

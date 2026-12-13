@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Id": "tahoe-firefox-glass",
+        "Name": "Firefox Toolbar Glass",
+        "Description": "Composite translucent Firefox toolbars on the Tahoe desktop",
+        "Version": "1.0",
+        "License": "MIT"
+    },
+    "KPackageStructure": "KWin/Script",
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

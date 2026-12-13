@@ -1,0 +1,53 @@
+# Tahoe Desktop · component beta
+
+A macOS-inspired dock, window decorations, file manager and Firefox theme for KDE Plasma 6 on Linux. This repository is for people who want to build and test individual components. There is no whole-desktop installer yet.
+
+| Component | What you can try | Validation on CachyOS |
+| --- | --- | --- |
+| [Dock](dock) | Magnification, application groups, folder popups and launch feedback | Native plugin built and 18 tests passed |
+| [Desktop](desktop) | Rounded window decorations, glass region helper and KWin scripts | Both native plugins built and their two geometry tests passed |
+| [Finder](finder) | Dolphin toolbar, sidebar, columns, gallery and list changes | Patch applied to Dolphin 26.08.3 and reproduced the development source files |
+| [Firefox](firefox/chrome) | Standard toolbar, tab transitions, start page and Firefox View cards | Firefox 162 passed overview layout, search, switching, close and audio checks |
+
+## Build and test
+
+Use a separate Plasma session or test account. These commands run from the repository root and do not install anything into the system. Use a matching Plasma 6 development environment with CMake, a C++20 compiler, Qt 6 Quick, QML, DBus and Test, KDE Frameworks 6 Service, Solid, I18n, KIO, WindowSystem and CoreAddons, and KDecoration3.
+
+```sh
+for component in desktop/native-decoration desktop/control-glass dock/native; do
+    cmake -S "$component" -B "build/$component" -DBUILD_TESTING=ON || exit 1
+    cmake --build "build/$component" --parallel 4 || exit 1
+done
+cp build/dock/native/libmacosdockeffectsplugin.so dock/contents/ui/effects/
+for component in desktop/native-decoration desktop/control-glass dock/native; do
+    QT_QPA_PLATFORM=offscreen ctest --test-dir "build/$component" --output-on-failure || exit 1
+done
+```
+
+The Dock QML tests load the plugin from the widget package. Repeat the copy after rebuilding. To try the Dock in a test account with no existing copy, stage only the package files and add **macOS Dock Task Manager** through Plasma's widget picker.
+
+```sh
+mkdir -p build/widget
+cp -R dock/metadata.json dock/contents build/widget/
+kpackagetool6 --type Plasma/Applet --install "$PWD/build/widget"
+```
+
+Remove the widget from your panel before uninstalling it with `kpackagetool6 --type Plasma/Applet --remove org.kde.plasma.macosdock`. The package shares its ID with the upstream Dock. This beta uses system Trash icons.
+
+The decoration and control glass modules are developer builds. The latter needs a compatible panel integration. The optional [Glass effect](https://github.com/4v3ngR/kwin-effects-glass) is a separate project and needs to match your KWin version. Each KWin script under `desktop/kwin` has its own metadata and can be evaluated independently.
+
+## Firefox
+
+Use a fresh Firefox 162 test profile. Open its profile directory from `about:support`, enable `toolkit.legacyUserProfileCustomizations.stylesheets` in `about:config`, then quit Firefox. Copy the entire `firefox/chrome` directory into the profile and reopen it in Standard density. In Customize Toolbar, position Share, New Tab and Firefox View together on the right. The public theme uses CSS gradients and site icons on overview cards. No patched Firefox resources are needed. Browser updates can change selectors.
+
+To undo the theme, quit Firefox, remove the copied directory from the test profile and reset the preference.
+
+## Scope and attribution
+
+This beta excludes personal settings, wallpaper and icon packs, compiled plugins and the unfinished applications. A clean installation of the complete desktop has yet to be verified.
+
+- The Dock adapts [Dominik Lübben’s macOS Dock plasmoid](https://github.com/DomiLuebben/macOS-Dock-Plasmoid-Plasma-6/tree/60d011bd9b1004169e5e7c4b0ef0f7591b362756). Tahoe changes include magnification, launch feedback and layout. See [Dock license](dock/LICENSE) and package metadata.
+- The Finder patch modifies [KDE Dolphin](https://invent.kde.org/system/dolphin/-/tree/v26.08.3). Retain upstream copyright and license notices.
+- Component license declarations are in their source headers and metadata. No blanket license is assigned to the repository.
+
+Independent community project. Apple, KDE and Mozilla do not sponsor this project.

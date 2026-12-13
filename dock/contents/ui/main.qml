@@ -1,0 +1,6503 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQml.Models
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import QtCore
+import org.kde.kirigami as Kirigami
+import org.kde.layershell as LayerShell
+import org.kde.plasma.core as PlasmaCore
+import org.kde.plasma.plasmoid
+import org.kde.plasma.private.sessions as Sessions
+import org.kde.taskmanager as TaskManager
+import org.kde.private.desktopcontainment.folder as Folder
+import "effects" as DockEffects
+import "AppGroupStore.js" as AppGroupStore
+import "RecentAppStore.js" as RecentAppStore
+import "MagnificationLayout.js" as MagnificationLayout
+import "BadgeStore.js" as BadgeStore
+
+PlasmoidItem {
+    id: root
+    property date calendarDate: new Date()
+    Timer {
+        interval: 60000
+        running: true
+        repeat: true
+        onTriggered: root.calendarDate = new Date()
+    }
+
+    Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
+    Plasmoid.userBackgroundHints: PlasmaCore.Types.NoBackground
+    Plasmoid.constraintHints: Plasmoid.NoHint
+
+    preferredRepresentation: fullRepresentation
+    activationTogglesExpanded: false
+    switchWidth: 1
+    switchHeight: 1
+
+    readonly property real maxScale: boundedNumber(
+        Plasmoid.configuration.maxScale, 1.45, 1.0, 2.0)
+    readonly property real zoomRadius: boundedNumber(
+        Plasmoid.configuration.zoomRadius, 70, 30, 200)
+    readonly property int minimumIconSize: 24
+    readonly property int iconSizeLimit: 96
+    readonly property real configuredIconSize: boundedNumber(
+        Plasmoid.configuration.iconSize, 60, minimumIconSize, iconSizeLimit)
+    readonly property int configuredDockPosition: Math.round(boundedNumber(
+        Plasmoid.configuration.dockPosition, 0, 0, 2))
+    readonly property int configuredDockLocation:
+        configuredDockPosition === 1 ? PlasmaCore.Types.LeftEdge
+        : configuredDockPosition === 2 ? PlasmaCore.Types.RightEdge
+        : PlasmaCore.Types.BottomEdge
+    readonly property int dockLocation: Plasmoid.formFactor
+        === PlasmaCore.Types.Planar
+        ? configuredDockLocation : Plasmoid.location
+    readonly property bool isVertical:
+        dockLocation === PlasmaCore.Types.LeftEdge
+        || dockLocation === PlasmaCore.Types.RightEdge
+    readonly property real itemSpacing: 8
+    readonly property real windowPadding: 10
+    readonly property real mainMargin: boundedNumber(
+        Plasmoid.configuration.dockMargin, 12, 4, 40)
+    readonly property real crossMargin: boundedNumber(
+        Plasmoid.configuration.dockCrossMargin, 10, 0, 20)
+    readonly property real panelEdgeMargin: boundedNumber(
+        Plasmoid.configuration.screenEdgeMargin, 6, 0, 32)
+    readonly property real backgroundOpacity: boundedNumber(
+        Plasmoid.configuration.backgroundOpacity, 0.28, 0.15, 1.0)
+    readonly property bool useThemeBackground:
+        Plasmoid.configuration.useThemeBackground === undefined
+            ? true : Boolean(Plasmoid.configuration.useThemeBackground)
+    readonly property color customBackgroundColor:
+        Plasmoid.configuration.customBackgroundColor || "#20242b"
+    readonly property real cornerRadius: boundedNumber(
+        Plasmoid.configuration.cornerRadius, 28, 0, 48)
+    readonly property real borderOpacity: boundedNumber(
+        Plasmoid.configuration.borderOpacity, 0.22, 0, 0.5)
+    readonly property real shadowOpacity: boundedNumber(
+        Plasmoid.configuration.shadowOpacity, 0.42, 0, 0.7)
+    readonly property bool showHighlight:
+        Plasmoid.configuration.showHighlight === undefined
+            ? true : Boolean(Plasmoid.configuration.showHighlight)
+    readonly property bool enableBlur:
+        Plasmoid.configuration.enableBlur === undefined
+            ? true : Boolean(Plasmoid.configuration.enableBlur)
+    readonly property bool hideOnMaximized:
+        Plasmoid.configuration.hideOnMaximized === undefined
+            ? true : Boolean(Plasmoid.configuration.hideOnMaximized)
+    readonly property int launchAnimation: Math.round(boundedNumber(
+        Plasmoid.configuration.launchAnimation, 1, 0, 1))
+    // Die Vergroesserung folgt dem Zeiger ueber die Feder in DockItem.qml:
+    // magnificationSpring ist deren Eigenfrequenz in rad/s, die Beruhigungs-
+    // zeit betraegt rund 6.6 / omega Sekunden (20 -> 330 ms, 50 -> 130 ms,
+    // 60 -> 110 ms). magnificationDamping ist der Daempfungsgrad, 1.0 ist der
+    // aperiodische Grenzfall ohne Nachwippen.
+    readonly property real magnificationSpring: boundedNumber(
+        Plasmoid.configuration.magnificationSpring, 50.0, 20.0, 60.0)
+    readonly property real magnificationDamping: boundedNumber(
+        Plasmoid.configuration.magnificationDamping, 1.0, 0.2, 1.0)
+    readonly property real clickBounceHeight: boundedNumber(
+        Plasmoid.configuration.clickBounceHeight, 4, 0, 16)
+    readonly property real launchBounceHeight: boundedNumber(
+        Plasmoid.configuration.launchBounceHeight, 8, 0, 24)
+    readonly property int dockRevealDuration: Math.round(boundedNumber(
+        Plasmoid.configuration.dockRevealDuration, 140, 60, 400))
+    readonly property int dockHideDuration: Math.round(boundedNumber(
+        Plasmoid.configuration.dockHideDuration, 160, 60, 400))
+    readonly property int appGroupPopupDuration: Math.round(boundedNumber(
+        Plasmoid.configuration.appGroupPopupDuration, 180, 60, 400))
+    readonly property real appGroupPopupOvershoot: boundedNumber(
+        Plasmoid.configuration.appGroupPopupOvershoot, 1.35, 0, 3)
+    readonly property real folderHoverScale: boundedNumber(
+        Plasmoid.configuration.folderHoverScale, 1.06, 1.0, 1.2)
+    readonly property bool showFolderView:
+        Plasmoid.configuration.showFolderView === undefined
+            ? true : Boolean(Plasmoid.configuration.showFolderView)
+    readonly property int folderViewMode: Math.round(boundedNumber(
+        Plasmoid.configuration.folderViewMode, 0, 0, 3))
+    readonly property var stackSettings: readStackSettings(Plasmoid.configuration.folderStackSettings)
+    readonly property var activeStackSettings: stackSettingsFor(activeFolderUrl)
+    property int automaticStackView: 1
+    readonly property bool autoOpenFolderWithOpenDocument:
+        Plasmoid.configuration.autoOpenFolderWithOpenDocument === undefined
+            ? true
+            : Boolean(Plasmoid.configuration.autoOpenFolderWithOpenDocument)
+    readonly property bool autoOpenAppGroupWithRunningApp:
+        Plasmoid.configuration.autoOpenAppGroupWithRunningApp === undefined
+            ? true
+            : Boolean(Plasmoid.configuration.autoOpenAppGroupWithRunningApp)
+    readonly property int appGroupViewMode: Math.round(boundedNumber(
+        Plasmoid.configuration.appGroupViewMode, 1, 0, 1))
+    readonly property bool showTrash:
+        Plasmoid.configuration.showTrash === undefined
+            ? true : Boolean(Plasmoid.configuration.showTrash)
+    readonly property bool showRemovableVolumes:
+        Plasmoid.configuration.showRemovableVolumes === undefined
+            ? true : Boolean(Plasmoid.configuration.showRemovableVolumes)
+    readonly property bool openRemovableVolumesInNewTab:
+        Plasmoid.configuration.openRemovableVolumesInNewTab === undefined
+            ? false : Boolean(Plasmoid.configuration.openRemovableVolumesInNewTab)
+    property bool isVolumeDragOverTrash: false
+
+    readonly property int removableVolumeCount: showRemovableVolumes
+        ? removableVolumesModel.count : 0
+
+    readonly property bool showPowerButton:
+        Plasmoid.configuration.showPowerButton === undefined
+            ? true : Boolean(Plasmoid.configuration.showPowerButton)
+    readonly property int powerButtonPosition: Math.round(boundedNumber(
+        Plasmoid.configuration.powerButtonPosition, 1, 0, 1))
+    readonly property bool showDesktopSwitcher:
+        Plasmoid.configuration.showDesktopSwitcher === undefined
+            ? true : Boolean(Plasmoid.configuration.showDesktopSwitcher)
+    readonly property int desktopSwitcherPosition: Math.round(boundedNumber(
+        Plasmoid.configuration.desktopSwitcherPosition, 0, 0, 1))
+    readonly property int desktopSwitcherLabelMode: Math.round(boundedNumber(
+        Plasmoid.configuration.desktopSwitcherLabelMode, 0, 0, 1))
+    readonly property url defaultFolderUrl: StandardPaths.writableLocation(
+        StandardPaths.DownloadLocation)
+    readonly property url configuredFolderUrl:
+        String(Plasmoid.configuration.folderUrl || "").length > 0
+            ? Plasmoid.configuration.folderUrl : defaultFolderUrl
+    readonly property var additionalFolderUrls:
+        Plasmoid.configuration.folderUrls || []
+    readonly property real indicatorSize: 4
+    readonly property real indicatorGap: 2
+    readonly property real indicatorSpace: indicatorSize + indicatorGap
+    property int resizeIconSize: -1
+    readonly property bool dockResizeActive: resizeIconSize >= 0
+    readonly property real baseIconSize: dockResizeActive ? resizeIconSize : configuredIconSize
+    readonly property real baseSurfaceCrossLength:
+        baseIconSize + indicatorSpace + 2 * crossMargin
+    readonly property real baseSurfaceMainLength: preferredMainLength + launcherGap
+    readonly property real maximumIconSize: baseIconSize * maxScale
+    readonly property int taskCount: tasksModel.count
+    property int taskLayoutRevision: 0
+    readonly property var appGroups:
+        parseAppGroups(Plasmoid.configuration.appGroups || [])
+    readonly property var taskLayout: {
+        // QAbstractItemModel role changes are not directly observable from a
+        // JavaScript helper. This revision makes the layout binding explicit.
+        void taskLayoutRevision;
+        void appGroups;
+        var launcherUrls = [];
+        var appIds = [];
+        for (var row = 0; row < taskCount; ++row) {
+            launcherUrls.push(launcherUrlAtTaskRow(row));
+            appIds.push(String(taskRole(modelIndex(row),
+                TaskManager.AbstractTasksModel.AppId) || ""));
+        }
+        return AppGroupStore.buildLayout(launcherUrls, appGroups, appIds);
+    }
+    readonly property int taskVisualCount:
+        taskLayout.modelByVisual.length
+    // History is separate from TaskManager. Plasma removes an unpinned task
+    // when its last window closes, while Tahoe retains recent launchers.
+    property var recentAppHistory: []
+    property var previousRecentRunningKeys: []
+    property var suppressedRecentKeys: []
+    property bool recentHistoryInitialized: false
+    property string previousActivatedRecentKey: ""
+    readonly property var recentState: {
+        void taskLayoutRevision;
+        void tasksModel.launcherList;
+        void recentInstalledApps.count;
+        return root.recentModelState();
+    }
+    readonly property bool showRecentApps:
+        Plasmoid.configuration.showRecentApps === undefined
+            ? true : Boolean(Plasmoid.configuration.showRecentApps)
+    readonly property var closedRecentApps: showRecentApps
+        ? RecentAppStore.visible(
+            recentAppHistory.filter(entry => root.isVisibleRecentApplication(
+                entry.launcher, entry.appId)),
+            recentState.runningKeys, recentState.pinnedKeys, 3) : []
+    readonly property int recentTileCount: closedRecentApps.length
+    readonly property int applicationIconCount: taskVisualCount + recentTileCount
+    readonly property int recentDockStartIndex: taskDockStartIndex + taskVisualCount
+    // Minimized windows are separate from their application launcher tiles.
+    // A grouped app can have several distinct minimized windows.
+    readonly property var minimizedWindowTiles: {
+        void taskLayoutRevision;
+        return root.collectMinimizedWindows();
+    }
+    readonly property int minimizedTileCount: minimizedWindowTiles.length
+    readonly property int minimizedDockStartIndex: taskDockStartIndex
+        + applicationIconCount + folderItemCount + removableVolumeCount
+    readonly property int desktopCount:
+        virtualDesktopInfo.numberOfDesktops
+    readonly property bool desktopSwitcherVisible:
+        showDesktopSwitcher && desktopCount > 0
+    readonly property bool desktopSwitcherOnLeft:
+        desktopSwitcherPosition === 0
+    readonly property bool desktopAddButtonVisible:
+        desktopSwitcherVisible && !desktopCreationPending
+    readonly property real desktopButtonSpacing: 4
+    readonly property real desktopAddButtonMainExtent:
+        Math.max(26, Math.round(baseIconSize * 0.6))
+    readonly property int folderItemCount: showFolderView
+        ? 1 + additionalFolderUrls.length : 0
+    readonly property bool powerButtonOnLeft:
+        showPowerButton && powerButtonPosition === 0
+    // Dock indices describe visual order along the main axis. A leading power
+    // button occupies slot zero, so task drag and magnification use this offset.
+    readonly property int taskDockStartIndex:
+        powerButtonOnLeft ? 1 : 0
+    readonly property int folderDockIndex:
+        folderItemCount > 0
+            ? taskDockStartIndex + applicationIconCount : -1
+    readonly property int removableVolumeDockStartIndex:
+        removableVolumeCount > 0
+            ? taskDockStartIndex + applicationIconCount + folderItemCount : -1
+    readonly property int trashDockIndex: showTrash
+        ? minimizedDockStartIndex + minimizedTileCount : -1
+    readonly property int powerButtonDockIndex: showPowerButton
+        ? (powerButtonOnLeft ? 0
+            : applicationIconCount + folderItemCount + removableVolumeCount
+                + minimizedTileCount + (showTrash ? 1 : 0)) : -1
+    readonly property int trailingUtilityItemCount:
+        folderItemCount + removableVolumeCount + minimizedTileCount
+            + (showTrash ? 1 : 0)
+            + (showPowerButton && !powerButtonOnLeft ? 1 : 0)
+    readonly property int utilityItemCount:
+        folderItemCount + removableVolumeCount + minimizedTileCount
+            + (showTrash ? 1 : 0) + (showPowerButton ? 1 : 0)
+    readonly property int dockItemCount: applicationIconCount + utilityItemCount
+    readonly property bool leadingUtilitySeparatorVisible:
+        powerButtonOnLeft && dockItemCount > 1
+    readonly property bool trailingUtilitySeparatorVisible:
+        applicationIconCount > 0 && trailingUtilityItemCount > 0
+    readonly property int lastPinnedTaskVisualIndex: {
+        // A running pinned app occupies its original launcher slot.
+        void tasksModel.launcherList;
+        const rows = taskLayout.modelByVisual;
+        for (let visual = rows.length - 1; visual >= 0; --visual) {
+            const row = rows[visual];
+            const index = modelIndex(row);
+            if (taskRole(index, TaskManager.AbstractTasksModel.IsLauncher)
+                    || taskRole(index, TaskManager.AbstractTasksModel.HasLauncher)
+                    || tasksModel.launcherPosition(launcherUrlAtTaskRow(row)) >= 0) {
+                return visual;
+            }
+        }
+        return -1;
+    }
+    readonly property var sectionBreakAfterDockIndices: {
+        var result = [];
+        if (leadingUtilitySeparatorVisible) {
+            result.push(powerButtonDockIndex);
+        }
+        if (lastPinnedTaskVisualIndex >= 0
+                && lastPinnedTaskVisualIndex < applicationIconCount - 1) {
+            result.push(taskDockStartIndex + lastPinnedTaskVisualIndex);
+        }
+        if (trailingUtilitySeparatorVisible) {
+            result.push(taskDockStartIndex + applicationIconCount - 1);
+        }
+        return result;
+    }
+    readonly property real utilitySectionGap: 32
+    readonly property real iconRestMainLength: dockItemCount > 0
+        ? dockItemCount * baseIconSize
+            + (dockItemCount - 1) * itemSpacing
+            + sectionBreakAfterDockIndices.length * utilitySectionGap : 0
+    readonly property real desktopSwitcherMainExtent:
+        desktopSwitcherVisible ? calculateDesktopSwitcherMainExtent() : 0
+    readonly property real desktopSwitcherSectionSpacing:
+        desktopSwitcherVisible && dockItemCount > 0 ? 16 : 0
+    readonly property real desktopSwitcherLeadingExtent:
+        desktopSwitcherVisible && desktopSwitcherOnLeft
+            ? desktopSwitcherMainExtent + desktopSwitcherSectionSpacing : 0
+    readonly property real restMainLength: iconRestMainLength
+        + desktopSwitcherMainExtent + desktopSwitcherSectionSpacing
+    readonly property real maximumSideExpansion: dockItemCount > 0
+        ? MagnificationLayout.maximumSideExpansion(baseIconSize, zoomRadius, maxScale) : 0
+    readonly property bool hasDockContent:
+        dockItemCount > 0 || desktopSwitcherVisible
+    readonly property real preferredMainLength: hasDockContent
+        ? restMainLength + 2 * mainMargin : Kirigami.Units.gridUnit
+    readonly property bool hasResizableDivider: sectionBreakAfterDockIndices.length > 0
+    readonly property real screenMainLength: isVertical ? Screen.height : Screen.width
+    readonly property real maximumOverlayMainLength: {
+        if (!hasDockContent)
+            return Kirigami.Units.gridUnit;
+        const currentLength = restMainLength
+            + Math.max(2 * maximumSideExpansion, baseIconSize + itemSpacing) + 2 * mainMargin;
+        if (!hasResizableDivider || desktopSwitcherVisible || screenMainLength <= 0)
+            return currentLength;
+        // A layer surface that changes size during the grab can delay pointer updates.
+        const fixedLength = restMainLength - dockItemCount * baseIconSize + 2 * mainMargin;
+        const expansion = 2 * MagnificationLayout.maximumSideExpansion(iconSizeLimit, zoomRadius, maxScale);
+        const reserve = fixedLength + dockItemCount * iconSizeLimit
+            + Math.max(expansion, iconSizeLimit + itemSpacing);
+        return Math.min(screenMainLength - 2 * windowPadding, reserve);
+    }
+    readonly property real overlayCrossPadding: indicatorSpace + 2 * crossMargin
+        + Math.max(2 * windowPadding, launchBounceHeight + 2 - crossMargin)
+    readonly property real overlaySlideCrossLength: maximumIconSize + overlayCrossPadding
+    // Keep the layer surface's anchored cross dimension fixed during a resize grab.
+    readonly property real overlayCrossLength: (hasResizableDivider
+        ? iconSizeLimit * maxScale : maximumIconSize) + overlayCrossPadding
+    readonly property real overlayWindowWidth: isVertical
+        ? overlayCrossLength : maximumOverlayMainLength + 2 * windowPadding
+    readonly property real overlayWindowHeight: isVertical
+        ? maximumOverlayMainLength + 2 * windowPadding : overlayCrossLength
+    readonly property real baseWindowWidth: isVertical
+        ? baseSurfaceCrossLength : baseSurfaceMainLength
+    readonly property real baseWindowHeight: isVertical
+        ? baseSurfaceMainLength : baseSurfaceCrossLength
+    readonly property real overlayWindowMainLength: isVertical
+        ? overlayWindowHeight : overlayWindowWidth
+    readonly property real baseWindowMainLength: isVertical
+        ? baseWindowHeight : baseWindowWidth
+
+    Layout.minimumWidth: 1
+    Layout.minimumHeight: 1
+    Layout.preferredWidth: 1
+    Layout.preferredHeight: 1
+    Layout.maximumWidth: 1
+    Layout.maximumHeight: 1
+    Layout.fillWidth: false
+    Layout.fillHeight: false
+
+    width: 1
+    height: 1
+    implicitWidth: 1
+    implicitHeight: 1
+
+    property bool taskModelReady: false
+    property bool overlayOpen: false
+    property bool overlayClosing: false
+    readonly property bool magnificationActive: overlayOpen && !overlayClosing && !dockResizeActive
+
+    onOverlayOpenChanged: if (!overlayOpen) overlayClosing = false
+    readonly property bool dockAvailable: hasDockContent
+        && representationItem !== null
+    readonly property bool showProgressIndicators:
+        Plasmoid.configuration.showProgressIndicators === undefined
+            ? true : Boolean(Plasmoid.configuration.showProgressIndicators)
+
+    readonly property bool showNotificationBadges:
+        Plasmoid.configuration.showNotificationBadges === undefined
+            ? true : Boolean(Plasmoid.configuration.showNotificationBadges)
+
+    readonly property bool showKdeConnectRecentShares:
+        Plasmoid.configuration.showKdeConnectRecentShares === undefined
+            ? true : Boolean(Plasmoid.configuration.showKdeConnectRecentShares)
+
+    // Warns in the log when this QML runs against an older native plugin than
+    // it was written for (widget updated while plasmashell kept running).
+    PluginCheck {
+        id: pluginCheck
+    }
+
+    ProgressController {
+        id: progressController
+        monitoringEnabled: root.showProgressIndicators
+        badgesEnabled: root.showNotificationBadges
+    }
+
+    // Reuse the Dock's existing native desktop-entry catalog so a closed
+    // recent tile retains the application's actual theme icon.
+    DockEffects.InstalledAppsModel {
+        id: recentInstalledApps
+    }
+
+    DockEffects.KdeConnectShareMonitor {
+        id: kdeConnectMonitor
+        enabled: root.showKdeConnectRecentShares
+    }
+
+    DockEffects.RemovableVolumesModel {
+        id: removableVolumesModel
+        openInNewTab: root.openRemovableVolumesInNewTab
+        onOperationFailed: (udi, message) => {
+            console.warn("macOS Dock: volume operation failed for", udi, ":", message);
+        }
+    }
+    readonly property var recentKdeConnectShares:
+        kdeConnectMonitor.recentShares
+    property bool maximizedWindowPresent: false
+    property bool fullscreenWindowPresent: false
+    property bool windowStateUpdatePending: false
+    readonly property bool autoHideRequired:
+        fullscreenWindowPresent
+            || (hideOnMaximized && maximizedWindowPresent)
+    readonly property int dockExclusionZone: hideOnMaximized || fullscreenWindowPresent
+        ? -1 : Math.ceil(configuredIconSize + indicatorSpace + 2 * crossMargin)
+    property bool revealedForMaximized: false
+    readonly property bool dockRequestedVisible: dockAvailable
+        && (!autoHideRequired || revealedForMaximized
+            || dockResizeActive || launcherDropSlot >= 0 || baseHovered || overlayHovered || openMenuCount > 0
+            || openPreviewCount > 0)
+    property real dockRevealProgress: dockRequestedVisible ? 1.0 : 0.0
+    readonly property bool dockWindowVisible: dockAvailable
+        && (dockRequestedVisible || dockRevealProgress > 0.001)
+    // The overlay has room above the shelf for a bounce with magnification off.
+    readonly property bool overlayVisible: (maxScale > 1.0 || launchAnimation === 1 || overlayOpen
+            || sectionBreakAfterDockIndices.length > 0) && dockWindowVisible
+    property Item representationItem: null
+    property bool baseHovered: false
+    property bool overlayHovered: false
+    property bool edgeHovered: false
+    property int openMenuCount: 0
+    property int openPreviewCount: 0
+    property bool folderPopupCountedAsOpen: false
+    property bool folderPopupOpenPending: false
+    property bool folderPopupAutoOpened: false
+    property bool autoOpenedFolderHovered: false
+    property bool appGroupPopupCountedAsOpen: false
+    property bool appGroupPopupOpenPending: false
+    property bool appGroupPopupAutoOpened: false
+    property bool autoOpenedAppGroupHovered: false
+    property string activeAppGroupId: ""
+    property int launcherDropSlot: -1
+    readonly property real launcherGap: launcherDropSlot < 0 ? 0 : baseIconSize + itemSpacing
+    property bool folderDropActive: false
+    property url activeFolderUrl: configuredFolderUrl
+    property bool desktopCreationPending: false
+    property int trashItemCount: 0
+    property var openContextMenu: null
+    property string pendingLauncherToggle: ""
+    property bool pendingLauncherPinned: false
+    property real lastPointerMain: isVertical
+        ? overlayWindowHeight / 2 : overlayWindowWidth / 2
+
+    readonly property bool dockMotionEnabled: Kirigami.Units.longDuration > 1
+
+    Behavior on dockRevealProgress {
+        id: revealBehavior
+        enabled: root.dockMotionEnabled
+        // Qt sets targetValue before starting the animation. The source binding
+        // may still report the previous visibility while this Behavior starts.
+        readonly property bool revealing: targetValue > 0.5
+        // Beim Aufdecken bewegt sich mit OutQuint der Grossteil des Weges
+        // sofort und laeuft dann lange weich aus - dieselbe Dauer wie zuvor,
+        // aber deutlich gleitender als OutCubic. Beim Verbergen bleibt es bei
+        // einer beschleunigenden Kurve, damit das Dock zuegig verschwindet
+        // statt traege wegzukriechen.
+        NumberAnimation {
+            duration: revealBehavior.revealing
+                ? root.dockRevealDuration : root.dockHideDuration
+            easing.type: revealBehavior.revealing
+                ? Easing.OutQuint : Easing.InQuad
+        }
+    }
+
+    FontMetrics {
+        id: desktopLabelMetrics
+
+        font.pixelSize: 13
+        font.weight: Font.DemiBold
+    }
+
+    DockEffects.BlurRegion {
+        window: baseWindow
+        readonly property rect shelfRect: Qt.rect(baseSurface.x
+                + root.dockSlideX(baseWindow.width),
+            baseSurface.y + root.dockSlideY(baseWindow.height),
+            baseSurface.width, baseSurface.height)
+        // Keep the integer blur mask just inside the antialiased shelf.
+        region: root.enableBlur ? root.shelfBlurRect(shelfRect) : Qt.rect(0, 0, 0, 0)
+        radius: Math.max(0, baseSurface.radius - 2)
+        enabled: root.enableBlur
+    }
+
+    DockEffects.BlurRegion {
+        window: overlayWindow
+        readonly property rect shelfRect: Qt.rect(overlayBackgroundSurface.x
+                + root.dockSlideX(root.overlaySlideCrossLength),
+            overlayBackgroundSurface.y
+                + root.dockSlideY(root.overlaySlideCrossLength),
+            overlayBackgroundSurface.width,
+            overlayBackgroundSurface.height)
+        inputRegion: {
+            const extra = Math.max(0, overlayContent.itemGeometry.largestExtent - root.baseIconSize);
+            const extendAtStart = root.dockLocation === PlasmaCore.Types.BottomEdge
+                || root.dockLocation === PlasmaCore.Types.RightEdge;
+            const area = root.isVertical
+                ? Qt.rect(shelfRect.x - (extendAtStart ? extra : 0), shelfRect.y,
+                    shelfRect.width + extra, shelfRect.height)
+                : Qt.rect(shelfRect.x, shelfRect.y - (extendAtStart ? extra : 0),
+                    shelfRect.width, shelfRect.height + extra);
+            if (overlayContent.itemGeometry.atRest
+                    && (root.dockRevealProgress === 0 || root.dockRevealProgress === 1)) {
+                return area;
+            }
+
+            // Preserve the whole clickable shelf, with at most three extra pixels
+            // per side. Tiny fractional changes don't need new Wayland masks.
+            const step = 4;
+            const left = Math.floor(area.x / step) * step;
+            const top = Math.floor(area.y / step) * step;
+            const right = Math.ceil((area.x + area.width) / step) * step;
+            const bottom = Math.ceil((area.y + area.height) / step) * step;
+            return Qt.rect(left, top, right - left, bottom - top);
+        }
+        // Keep the integer blur mask just inside the antialiased shelf.
+        region: root.enableBlur ? root.shelfBlurRect(shelfRect) : Qt.rect(0, 0, 0, 0)
+        radius: Math.max(0, overlayBackgroundSurface.radius - 2)
+        enabled: root.enableBlur
+    }
+
+    function shelfBlurRect(rect) {
+        // Use the compositor's integer geometry so subpixel movement does not
+        // resend an identical Wayland blur region.
+        const left = Math.ceil(rect.x + 2);
+        const top = Math.ceil(rect.y + 2);
+        const right = Math.floor(rect.x + rect.width - 2);
+        const bottom = Math.floor(rect.y + rect.height - 2);
+        return Qt.rect(left, top, Math.max(0, right - left), Math.max(0, bottom - top));
+    }
+
+    DockEffects.WindowActions {
+        id: windowActions
+
+        onVirtualDesktopCreationFinished:
+            root.desktopCreationPending = false
+    }
+
+    Sessions.SessionManagement {
+        id: sessionManagement
+    }
+
+    function boundedNumber(value, fallback, minimum, maximum) {
+        var number = Number(value);
+        if (!Number.isFinite(number)) {
+            number = fallback;
+        }
+        return Math.min(maximum, Math.max(minimum, number));
+    }
+
+    function desktopIdAt(index) {
+        var ids = virtualDesktopInfo.desktopIds || [];
+        return index >= 0 && index < ids.length ? String(ids[index]) : "";
+    }
+
+    function desktopNameAt(index) {
+        var names = virtualDesktopInfo.desktopNames || [];
+        if (index >= 0 && index < names.length
+                && String(names[index]).length > 0) {
+            return String(names[index]);
+        }
+        return i18n("Desktop %1", index + 1);
+    }
+
+    function desktopLabelAt(index) {
+        return desktopSwitcherLabelMode === 0
+            ? String(index + 1) : desktopNameAt(index);
+    }
+
+    function desktopButtonMainExtent(index) {
+        if (desktopSwitcherLabelMode === 0) {
+            return Math.max(26, Math.round(baseIconSize * 0.6));
+        }
+        return Math.max(56, Math.min(160,
+            desktopLabelMetrics.advanceWidth(desktopLabelAt(index)) + 24));
+    }
+
+    function desktopButtonMainStart(index) {
+        var result = 0;
+        for (var previous = 0; previous < index; ++previous) {
+            result += desktopButtonMainExtent(previous)
+                + desktopButtonSpacing;
+        }
+        return result;
+    }
+
+    function calculateDesktopSwitcherMainExtent() {
+        var result = 0;
+        for (var index = 0; index < desktopCount; ++index) {
+            result += desktopButtonMainExtent(index);
+            if (index < desktopCount - 1) {
+                result += desktopButtonSpacing;
+            }
+        }
+        if (desktopAddButtonVisible) {
+            if (desktopCount > 0) {
+                result += desktopButtonSpacing;
+            }
+            result += desktopAddButtonMainExtent;
+        }
+        return result;
+    }
+
+    function isDesktopActive(index) {
+        return desktopIdAt(index)
+            === String(virtualDesktopInfo.currentDesktop || "");
+    }
+
+    function activateDesktop(index) {
+        if (index >= 0 && index < desktopCount) {
+            windowActions.requestVirtualDesktopActivation(index + 1);
+        }
+    }
+
+    function createDesktop() {
+        if (desktopCreationPending) {
+            return;
+        }
+        desktopCreationPending = true;
+        if (!windowActions.createVirtualDesktop(desktopCount)) {
+            desktopCreationPending = false;
+        }
+    }
+
+    function folderUrlAt(index) {
+        if (index === 0) {
+            return configuredFolderUrl;
+        }
+        var additionalIndex = index - 1;
+        return additionalIndex >= 0
+                && additionalIndex < additionalFolderUrls.length
+            ? additionalFolderUrls[additionalIndex] : "";
+    }
+
+    function folderName(folderUrl) {
+        var path = String(folderUrl || "").replace(/\/$/, "");
+        try {
+            path = decodeURIComponent(path);
+        } catch (error) {
+            // A malformed escape sequence must not break Dock delegates.
+        }
+        var slash = path.lastIndexOf("/");
+        var name = slash >= 0 ? path.substring(slash + 1) : path;
+        return name.length > 0 ? name : i18n("Folder");
+    }
+
+    function folderIconName(folderUrl) {
+        var candidate = comparableFolderUrl(folderUrl);
+        var downloads = comparableFolderUrl(defaultFolderUrl);
+        return candidate.length > 0 && candidate === downloads
+            ? "folder-download" : "folder";
+    }
+
+    function comparableFolderUrl(folderUrl) {
+        var canonical = windowActions.canonicalDirectoryUrl(folderUrl);
+        if (canonical.length > 0) {
+            return canonical;
+        }
+        return String(folderUrl || "").replace(/\/$/, "");
+    }
+
+    function readStackSettings(value) {
+        try {
+            const settings = JSON.parse(value || "{}");
+            if (settings && typeof settings === "object" && !Array.isArray(settings))
+                return settings;
+        } catch (error) {
+            console.warn("Could not load Dock stack settings:", error);
+        }
+        return {};
+    }
+
+    function stackSettingsFor(folderUrl) {
+        const settings = stackSettings[comparableFolderUrl(folderUrl)] || {};
+        const sortMode = [0, 1, 2, 6].includes(settings.sortMode) ? settings.sortMode : 0;
+        return {
+            viewMode: [0, 1, 2, 3].includes(settings.viewMode) ? settings.viewMode : folderViewMode,
+            displayStack: settings.displayStack === true,
+            sortMode: sortMode,
+            sortDesc: settings.sortDesc ?? (sortMode === 1 || sortMode === 2),
+            showHidden: settings.showHidden === true
+        };
+    }
+
+    function updateStackSetting(folderUrl, key, value) {
+        const url = comparableFolderUrl(folderUrl);
+        if (!url.length)
+            return;
+        const next = Object.assign({}, stackSettings);
+        const values = Object.assign({}, next[url]);
+        values[key] = value;
+        if (key === "sortMode")
+            values.sortDesc = value === 1 || value === 2;
+        next[url] = values;
+        Plasmoid.configuration.folderStackSettings = JSON.stringify(next);
+    }
+
+    function containsFolderUrl(folderUrls, candidate) {
+        var comparableCandidate = comparableFolderUrl(candidate);
+        if (comparableCandidate.length === 0) {
+            return false;
+        }
+        for (var index = 0; index < folderUrls.length; ++index) {
+            if (comparableFolderUrl(folderUrls[index])
+                    === comparableCandidate) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function droppedUrlsContainFolder(urls) {
+        var values = urls || [];
+        for (var index = 0; index < values.length; ++index) {
+            if (windowActions.canonicalDirectoryUrl(values[index]).length > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function addDroppedFolders(urls) {
+        var next = [];
+        for (var existingIndex = 0;
+                existingIndex < additionalFolderUrls.length;
+                ++existingIndex) {
+            next.push(String(additionalFolderUrls[existingIndex]));
+        }
+
+        var changed = false;
+        var values = urls || [];
+        for (var index = 0; index < values.length; ++index) {
+            var folderUrl = windowActions.canonicalDirectoryUrl(values[index]);
+            if (folderUrl.length === 0
+                    || comparableFolderUrl(configuredFolderUrl)
+                        === comparableFolderUrl(folderUrl)
+                    || containsFolderUrl(next, folderUrl)) {
+                continue;
+            }
+            next.push(folderUrl);
+            changed = true;
+        }
+
+        if (changed) {
+            Plasmoid.configuration.folderUrls = next;
+            Plasmoid.configuration.showFolderView = true;
+            revealDock();
+            overlayOpen = true;
+        }
+        return changed;
+    }
+
+    function removeAdditionalFolder(folderUrl) {
+        var target = comparableFolderUrl(folderUrl);
+        var next = [];
+        var changed = false;
+        for (var index = 0; index < additionalFolderUrls.length; ++index) {
+            if (comparableFolderUrl(additionalFolderUrls[index]) === target) {
+                changed = true;
+            } else {
+                next.push(String(additionalFolderUrls[index]));
+            }
+        }
+        if (changed) {
+            if (comparableFolderUrl(activeFolderUrl) === target) {
+                closeFolderPopup();
+            }
+            Plasmoid.configuration.folderUrls = next;
+        }
+    }
+
+    function openFolderExternally(folderUrl) {
+        Folder.AppLauncher.openUrl(folderUrl || configuredFolderUrl);
+    }
+
+    function openTrashExternally() {
+        Folder.AppLauncher.openUrl("trash:/");
+    }
+
+    function emptyTrash() {
+        const action = trashModel.action("emptyTrash");
+        if (action && action.enabled) {
+            action.trigger();
+        }
+    }
+
+    function openFolderPopup(folderUrl, visualParent) {
+        var targetUrl = String(folderUrl || configuredFolderUrl);
+        if (folderPopup.visible) {
+            folderPopup.close();
+        }
+        activeFolderUrl = targetUrl;
+        folderModel.url = targetUrl;
+        revealDock();
+        overlayOpen = true;
+        folderPopup.visualParent = visualParent;
+        if (!folderPopupOpenPending) {
+            folderPopupOpenPending = true;
+            Qt.callLater(runScheduledFolderPopupOpen);
+        }
+    }
+
+    function toggleFolderPopup(folderUrl, visualParent) {
+        var targetUrl = String(folderUrl || configuredFolderUrl);
+        var sameTarget = comparableFolderUrl(activeFolderUrl)
+            === comparableFolderUrl(targetUrl);
+        closeAppGroupPopup();
+        if ((folderPopup.visible || folderPopupOpenPending) && sameTarget) {
+            closeFolderPopup();
+            return;
+        }
+        folderPopupAutoOpened = false;
+        openFolderPopup(targetUrl, visualParent);
+    }
+
+    // Vom Überfahren ausgelöster Weg. Anders als der Klick schaltet er nicht
+    // um: ist der Ordner schon offen, bleibt er offen.
+    function autoOpenFolderPopup(folderUrl, visualParent) {
+        var targetUrl = String(folderUrl || configuredFolderUrl);
+        if ((folderPopup.visible || folderPopupOpenPending)
+                && comparableFolderUrl(activeFolderUrl)
+                    === comparableFolderUrl(targetUrl)) {
+            return;
+        }
+        closeAppGroupPopup();
+        folderPopupAutoOpened = true;
+        autoOpenedFolderHovered = true;
+        openFolderPopup(targetUrl, visualParent);
+    }
+
+    // Ein von Hand geöffnetes Popup bleibt stehen, solange der Zeiger
+    // irgendwo im Dock ist. Ein automatisch aufgegangenes soll dagegen wieder
+    // verschwinden, sobald man den Ordner verlässt — sonst verdeckt es beim
+    // Weiterfahren zum nächsten Symbol die halbe Ecke.
+    function noteFolderItemHover(folderUrl, hovered) {
+        var isAutoOpenedFolder = folderPopupAutoOpened
+            && comparableFolderUrl(activeFolderUrl)
+                === comparableFolderUrl(folderUrl);
+        if (hovered) {
+            if (isAutoOpenedFolder) {
+                autoOpenedFolderHovered = true;
+                folderPopupCloseTimer.stop();
+            }
+            return;
+        }
+        if (isAutoOpenedFolder) {
+            autoOpenedFolderHovered = false;
+            folderPopupCloseTimer.restart();
+        }
+    }
+
+    function runScheduledFolderPopupOpen() {
+        if (!folderPopupOpenPending)
+            return;
+        if (activeStackSettings.viewMode === 3 && folderModel.status === Folder.FolderModel.Listing) {
+            automaticStackTimer.restart();
+            return;
+        }
+        finishFolderPopupOpen();
+    }
+
+    function finishFolderPopupOpen() {
+        automaticStackTimer.stop();
+        if (!folderPopupOpenPending)
+            return;
+        folderPopupOpenPending = false;
+        automaticStackView = dockLocation === PlasmaCore.Types.BottomEdge
+            && folderModel.status === Folder.FolderModel.Ready
+            && folderModel.rowCount() <= folderPopup.automaticFanCapacity ? 2 : 1;
+        if (showFolderView && folderPopup.visualParent)
+            folderPopup.showPopup();
+    }
+
+    function closeFolderPopup() {
+        folderPopupOpenPending = false;
+        folderPopupAutoOpened = false;
+        autoOpenedFolderHovered = false;
+        if (folderPopup.visible) {
+            folderPopup.dismiss();
+        }
+    }
+
+    function toggleAppGroupPopup(groupId, visualParent) {
+        var group = appGroupById(groupId);
+        if (!group) {
+            return;
+        }
+        var sameTarget = activeAppGroupId === group.id;
+        if ((appGroupPopup.visible || appGroupPopupOpenPending)
+                && sameTarget) {
+            closeAppGroupPopup();
+            return;
+        }
+        closeFolderPopup();
+        if (appGroupPopup.visible) {
+            appGroupPopup.hidePopup();
+        }
+        appGroupPopupAutoOpened = false;
+        autoOpenedAppGroupHovered = false;
+        activeAppGroupId = group.id;
+        appGroupPopup.groupId = group.id;
+        appGroupPopup.groupName = group.name;
+        appGroupPopup.members = groupRuntimeMembers(group, true);
+        appGroupPopup.visualParent = visualParent;
+        revealDock();
+        overlayOpen = true;
+        if (!appGroupPopupOpenPending) {
+            appGroupPopupOpenPending = true;
+            Qt.callLater(runScheduledAppGroupPopupOpen);
+        }
+    }
+
+    function runScheduledAppGroupPopupOpen() {
+        if (!appGroupPopupOpenPending) {
+            return;
+        }
+        appGroupPopupOpenPending = false;
+        if (appGroupById(activeAppGroupId)
+                && appGroupPopup.visualParent) {
+            appGroupPopup.showPopup();
+        }
+    }
+
+    // Vom Überfahren ausgelöster Weg. Schaltet bewusst nicht um: ist die
+    // Gruppe schon offen, bleibt sie offen.
+    function autoOpenAppGroupPopup(groupId, visualParent) {
+        var group = appGroupById(groupId);
+        if (!group) {
+            return;
+        }
+        if ((appGroupPopup.visible || appGroupPopupOpenPending)
+                && activeAppGroupId === group.id) {
+            return;
+        }
+        // Erst öffnen, dann markieren: der Öffnungsweg setzt die Marke
+        // zurück, damit ein Klick nie als automatisch geöffnet gilt.
+        toggleAppGroupPopup(group.id, visualParent);
+        appGroupPopupAutoOpened = true;
+        autoOpenedAppGroupHovered = true;
+    }
+
+    // Wie bei den Ordnern: eine automatisch aufgegangene Gruppe verschwindet
+    // wieder, sobald der Zeiger das Symbol verlässt. Eine angeklickte bleibt
+    // stehen, solange der Zeiger irgendwo im Dock ist.
+    function noteAppGroupItemHover(groupId, hovered) {
+        var isAutoOpenedGroup = appGroupPopupAutoOpened
+            && activeAppGroupId === groupId;
+        if (hovered) {
+            if (isAutoOpenedGroup) {
+                autoOpenedAppGroupHovered = true;
+                appGroupPopupCloseTimer.stop();
+            }
+            return;
+        }
+        if (isAutoOpenedGroup) {
+            autoOpenedAppGroupHovered = false;
+            appGroupPopupCloseTimer.restart();
+        }
+    }
+
+    function closeAppGroupPopup() {
+        appGroupPopupOpenPending = false;
+        appGroupPopupAutoOpened = false;
+        autoOpenedAppGroupHovered = false;
+        if (appGroupPopup.visible) {
+            appGroupPopup.hidePopup();
+        }
+    }
+
+    function updateActiveAppGroupPopup() {
+        if (!activeAppGroupId
+                || (!appGroupPopup.visible
+                    && !appGroupPopupOpenPending)) {
+            return;
+        }
+        var group = appGroupById(activeAppGroupId);
+        if (!group) {
+            closeAppGroupPopup();
+            activeAppGroupId = "";
+            return;
+        }
+        appGroupPopup.groupName = group.name;
+        appGroupPopup.members = groupRuntimeMembers(group, true);
+    }
+
+    function updateTrashCount() {
+        trashItemCount = trashModel.rowCount();
+    }
+
+    function dockSlideX(windowWidth) {
+        var hiddenFraction = 1.0 - dockRevealProgress;
+        if (dockLocation === PlasmaCore.Types.LeftEdge) {
+            return -windowWidth * hiddenFraction;
+        }
+        if (dockLocation === PlasmaCore.Types.RightEdge) {
+            return windowWidth * hiddenFraction;
+        }
+        return 0;
+    }
+
+    function dockSlideY(windowHeight) {
+        var hiddenFraction = 1.0 - dockRevealProgress;
+        if (dockLocation === PlasmaCore.Types.TopEdge) {
+            return -windowHeight * hiddenFraction;
+        }
+        if (dockLocation === PlasmaCore.Types.BottomEdge) {
+            return windowHeight * hiddenFraction;
+        }
+        return 0;
+    }
+
+    function scheduleOverlayClose() {
+        overlayCloseTimer.restart();
+    }
+
+    function revealDock() {
+        overlayClosing = false;
+        dockHideTimer.stop();
+        revealedForMaximized = true;
+    }
+
+    function scheduleDockHide() {
+        if (autoHideRequired && !dockResizeActive && !baseHovered && !overlayHovered
+                && !edgeHovered && openMenuCount === 0
+                && openPreviewCount === 0) {
+            dockHideTimer.restart();
+        }
+    }
+
+    function configureContextMenu(menu) {
+        // Qt 6.8+ can place the menu in a real transient window. On Wayland,
+        // the compositor can then dismiss it for clicks outside the Dock's
+        // own layer-shell surfaces. Keep the item-popup fallback for older Qt.
+        if (menu && menu["popupType"] !== undefined
+                && QQC2.Popup["Window"] !== undefined) {
+            menu["popupType"] = QQC2.Popup["Window"];
+        }
+    }
+
+    function menuOpened(menu) {
+        if (openContextMenu && openContextMenu !== menu) {
+            openContextMenu.close();
+        }
+        openContextMenu = menu;
+        ++openMenuCount;
+        overlayCloseTimer.stop();
+        revealDock();
+        overlayOpen = true;
+    }
+
+    property Item pendingContextTarget: null
+
+    function showPendingContextTarget() {
+        if (openContextMenu)
+            return;
+        const item = pendingContextTarget;
+        pendingContextTarget = null;
+        if (item?.visible && item.enabled) {
+            item.setPreviewOpen(false);
+            item.contextMenuRequested();
+        }
+    }
+
+    function menuClosed(menu) {
+        if (openContextMenu === menu) {
+            openContextMenu = null;
+        }
+        openMenuCount = Math.max(0, openMenuCount - 1);
+        scheduleOverlayClose();
+        scheduleDockHide();
+        if (pendingContextTarget)
+            Qt.callLater(showPendingContextTarget);
+    }
+
+    function closeOpenContextMenu() {
+        if (openContextMenu) {
+            openContextMenu.close();
+        }
+    }
+
+    function closeTaskPreviewsIn(repeater) {
+        if (!repeater) {
+            return;
+        }
+        for (var index = 0; index < repeater.count; ++index) {
+            var delegate = repeater.itemAt(index);
+            if (delegate) {
+                delegate.setPreviewOpen(false);
+            }
+        }
+    }
+
+    function closeAuxiliaryPreviewsIn(repeater) {
+        if (!repeater) {
+            return;
+        }
+        for (var index = 0; index < repeater.count; ++index) {
+            var delegate = repeater.itemAt(index);
+            if (delegate) {
+                delegate.setPreviewOpen(false);
+            }
+        }
+    }
+
+    function closeTransientUi() {
+        closeOpenContextMenu();
+        closeFolderPopup();
+        closeAppGroupPopup();
+        closeTaskPreviewsIn(baseRepeater);
+        closeTaskPreviewsIn(overlayRepeater);
+        closeAuxiliaryPreviewsIn(baseRecentRepeater);
+        closeAuxiliaryPreviewsIn(overlayRecentRepeater);
+        closeAuxiliaryPreviewsIn(baseMinimizedRepeater);
+        closeAuxiliaryPreviewsIn(overlayMinimizedRepeater);
+        closeAuxiliaryPreviewsIn(folderOverlayRepeater);
+        closeAuxiliaryPreviewsIn(removableVolumeOverlayRepeater);
+        if (trashOverlayItem) {
+            trashOverlayItem.setPreviewOpen(false);
+        }
+        if (powerOverlayItem) {
+            powerOverlayItem.setPreviewOpen(false);
+        }
+    }
+
+    function previewOpened() {
+        ++openPreviewCount;
+        overlayCloseTimer.stop();
+        dockHideTimer.stop();
+        revealDock();
+        overlayOpen = true;
+    }
+
+    function previewClosed() {
+        openPreviewCount = Math.max(0, openPreviewCount - 1);
+        scheduleOverlayClose();
+        scheduleDockHide();
+    }
+
+    function sameStringList(first, second) {
+        var firstLength = first ? first.length : 0;
+        var secondLength = second ? second.length : 0;
+        if (firstLength !== secondLength) {
+            return false;
+        }
+        for (var index = 0; index < firstLength; ++index) {
+            if (String(first[index]) !== String(second[index])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function modelIndex(row) {
+        return tasksModel.makeModelIndex(row);
+    }
+
+    function taskRole(index, role) {
+        return tasksModel.data(index, role);
+    }
+
+    // Qt.DisplayRole liefert im Tasks-Model den Fenstertitel; bei einem
+    // Gruppeneintrag steht dort nur der Anwendungsname, die Titel hängen an
+    // den Kindzeilen. Starterzeilen haben gar kein Fenster und bleiben außen
+    // vor. Wird nur beim Überfahren eines Ordners gerufen, nicht laufend.
+    function collectWindowTitles() {
+        var titles = [];
+        for (var row = 0; row < tasksModel.count; ++row) {
+            var parentIndex = modelIndex(row);
+            if (Boolean(taskRole(parentIndex,
+                    TaskManager.AbstractTasksModel.IsLauncher))) {
+                continue;
+            }
+            if (Boolean(taskRole(parentIndex,
+                    TaskManager.AbstractTasksModel.IsGroupParent))) {
+                var childCount = tasksModel.rowCount(parentIndex);
+                for (var child = 0; child < childCount; ++child) {
+                    var childIndex = tasksModel.makeModelIndex(row, child);
+                    titles.push(String(
+                        taskRole(childIndex, Qt.DisplayRole) || ""));
+                }
+                continue;
+            }
+            titles.push(String(taskRole(parentIndex, Qt.DisplayRole) || ""));
+        }
+        return titles;
+    }
+
+    function folderHasOpenDocument(folderUrl) {
+        if (!autoOpenFolderWithOpenDocument || !showFolderView) {
+            return false;
+        }
+        return openDocumentLocator.hasOpenDocument(folderUrl,
+            collectWindowTitles());
+    }
+
+    function updateScreenWindowState() {
+        windowStateUpdatePending = false;
+        var maximizedPresent = false;
+        var fullscreenPresent = false;
+        for (var row = 0; row < screenWindowsModel.count; ++row) {
+            var index = screenWindowsModel.makeModelIndex(row);
+            maximizedPresent = maximizedPresent || Boolean(
+                screenWindowsModel.data(index,
+                    TaskManager.AbstractTasksModel.IsMaximized));
+            fullscreenPresent = fullscreenPresent || Boolean(
+                screenWindowsModel.data(index,
+                    TaskManager.AbstractTasksModel.IsFullScreen));
+            if (maximizedPresent && fullscreenPresent) {
+                break;
+            }
+        }
+        maximizedWindowPresent = maximizedPresent;
+        fullscreenWindowPresent = fullscreenPresent;
+    }
+
+    function scheduleScreenWindowStateUpdate() {
+        if (windowStateUpdatePending) {
+            return;
+        }
+        windowStateUpdatePending = true;
+        Qt.callLater(updateScreenWindowState);
+    }
+
+    function isGroup(row) {
+        return Boolean(taskRole(modelIndex(row),
+            TaskManager.AbstractTasksModel.IsGroupParent));
+    }
+
+    function preferredWindowIndex(row) {
+        var parentIndex = modelIndex(row);
+        if (!isGroup(row)) {
+            return parentIndex;
+        }
+
+        var childCount = tasksModel.rowCount(parentIndex);
+        var preferredIndex = childCount > 0
+            ? tasksModel.makeModelIndex(row, 0) : parentIndex;
+        var latestActivation = -1;
+        for (var child = 0; child < childCount; ++child) {
+            var childIndex = tasksModel.makeModelIndex(row, child);
+            if (Boolean(taskRole(childIndex,
+                    TaskManager.AbstractTasksModel.IsActive))) {
+                return childIndex;
+            }
+            var activated = taskRole(childIndex,
+                TaskManager.AbstractTasksModel.LastActivated);
+            var timestamp = activated && activated.getTime
+                ? activated.getTime() : Date.parse(String(activated || ""));
+            if (Number.isFinite(timestamp) && timestamp > latestActivation) {
+                latestActivation = timestamp;
+                preferredIndex = childIndex;
+            }
+        }
+        return preferredIndex;
+    }
+
+    function windowsInfoForTask(row, modelChildCount) {
+        var parentIndex = modelIndex(row);
+        if (!parentIndex || !parentIndex.valid) {
+            return [];
+        }
+        var isGroupParent = isGroup(row);
+        var result = [];
+        if (isGroupParent) {
+            var childCount = tasksModel.rowCount(parentIndex);
+            for (var child = 0; child < childCount; ++child) {
+                var childIndex = tasksModel.makeModelIndex(row, child);
+                var persistentChildIndex =
+                    tasksModel.makePersistentModelIndex(row, child);
+                var winIdList = taskRole(childIndex, TaskManager.AbstractTasksModel.WinIdList);
+                var winId = (winIdList && winIdList.length > 0) ? winIdList[0] : 0;
+                var name = taskRole(childIndex, Qt.DisplayRole)
+                    || taskRole(childIndex,
+                        TaskManager.AbstractTasksModel.AppName) || "";
+                var isActive = Boolean(taskRole(childIndex, TaskManager.AbstractTasksModel.IsActive));
+                var isMinimized = Boolean(taskRole(childIndex, TaskManager.AbstractTasksModel.IsMinimized));
+                result.push({
+                    winId: winId,
+                    title: String(name),
+                    modelIndex: persistentChildIndex,
+                    isActive: isActive,
+                    isMinimized: isMinimized
+                });
+            }
+        } else {
+            var winIdList = taskRole(parentIndex, TaskManager.AbstractTasksModel.WinIdList);
+            var winId = (winIdList && winIdList.length > 0) ? winIdList[0] : 0;
+            var name = taskRole(parentIndex, Qt.DisplayRole)
+                || taskRole(parentIndex,
+                    TaskManager.AbstractTasksModel.AppName) || "";
+            var isActive = Boolean(taskRole(parentIndex, TaskManager.AbstractTasksModel.IsActive));
+            var isMinimized = Boolean(taskRole(parentIndex, TaskManager.AbstractTasksModel.IsMinimized));
+            result.push({
+                winId: winId,
+                title: String(name),
+                modelIndex: tasksModel.makePersistentModelIndex(row),
+                isActive: isActive,
+                isMinimized: isMinimized
+            });
+        }
+        return result;
+    }
+
+    // Layer-Shell-Flächen kennen ihre eigene Bildschirmposition nicht: der
+    // Compositor platziert sie, Qt lässt QWindow::position() auf (0,0) stehen.
+    // mapToGlobal() liefert hier also Fenster- statt Bildschirmkoordinaten.
+    //
+    // Die Position ist trotzdem exakt berechenbar: die Fläche ist an genau
+    // eine Kante verankert und wird auf der freien Achse zentriert (so
+    // definiert es das Layer-Shell-Protokoll für Flächen mit nur einem Anker).
+    function windowScreenOrigin(windowItem) {
+        if (!windowItem) {
+            return null;
+        }
+        var screenItem = windowItem.screen;
+        if (!screenItem) {
+            return null;
+        }
+        // Nur die Kante, an der die Fläche verankert ist, bekommt einen Rand.
+        var edgeMargin = windowItem === edgeWindow ? 0 : root.panelEdgeMargin;
+        var originX;
+        var originY;
+        if (root.isVertical) {
+            originY = screenItem.virtualY
+                + (screenItem.height - windowItem.height) / 2;
+            originX = root.dockLocation === PlasmaCore.Types.LeftEdge
+                ? screenItem.virtualX + edgeMargin
+                : screenItem.virtualX + screenItem.width
+                    - windowItem.width - edgeMargin;
+        } else {
+            originX = screenItem.virtualX
+                + (screenItem.width - windowItem.width) / 2;
+            originY = root.dockLocation === PlasmaCore.Types.TopEdge
+                ? screenItem.virtualY + edgeMargin
+                : screenItem.virtualY + screenItem.height
+                    - windowItem.height - edgeMargin;
+        }
+        return Qt.point(originX, originY);
+    }
+
+    function publishDelegateGeometry(row, delegateItem, windowItem) {
+        if (!root.taskModelReady || row < 0 || row >= root.taskCount
+                || !delegateItem || !windowItem || !windowItem.visible) {
+            return;
+        }
+        var parentIndex = modelIndex(row);
+        if (!parentIndex || !parentIndex.valid) {
+            return;
+        }
+        // When the prospective per-window thumbnail target is mapped,
+        // publishing app geometry would overwrite it, especially for groups.
+        const taskHasWindows = Boolean(taskRole(parentIndex,
+            TaskManager.AbstractTasksModel.IsWindow))
+            || Boolean(taskRole(parentIndex,
+                TaskManager.AbstractTasksModel.IsGroupParent));
+        if (taskHasWindows && root.pendingMinimizeTargets.length > 0
+                && (baseWindow.visible || overlayWindow.visible))
+            return;
+
+        // A minimized window has its own tile, so the ordinary application
+        // icon should no longer overwrite that window's published target.
+        if (!Boolean(taskRole(parentIndex,
+                TaskManager.AbstractTasksModel.IsGroupParent))
+                && Boolean(taskRole(parentIndex,
+                    TaskManager.AbstractTasksModel.IsMinimized))) return;
+
+        // XWindowTasksModel wertet diesen Rahmen als Bildschirmkoordinaten aus
+        // (_NET_WM_ICON_GEOMETRY) — für XWayland-Anwendungen muss er stimmen.
+        // WaylandTasksModel ignoriert ihn und leitet die Geometrie selbst aus
+        // dem übergebenen Delegate ab, deshalb ist dort ausschlaggebend, dass
+        // dieses Item zu einer gemappten Fläche gehört.
+        var origin = windowScreenOrigin(windowItem);
+        var globalRect;
+        if (origin) {
+            var scenePos = delegateItem.mapToItem(null, 0, 0);
+            globalRect = Qt.rect(origin.x + scenePos.x, origin.y + scenePos.y,
+                delegateItem.width, delegateItem.height);
+        } else {
+            var globalPos = delegateItem.mapToGlobal(0, 0);
+            globalRect = Qt.rect(globalPos.x, globalPos.y,
+                delegateItem.width, delegateItem.height);
+        }
+
+        // In mixed groups, publishing the parent sends the app icon to every
+        // child and overwrites minimized-window thumbnail targets. Publish
+        // app-icon geometry to *running* children, leaving minimized children
+        // assigned to their individual thumbnail tiles.
+        if (Boolean(taskRole(parentIndex,
+                TaskManager.AbstractTasksModel.IsGroupParent))) {
+            const childCount = tasksModel.rowCount(parentIndex);
+            if (childCount > 0) {
+                for (let child = 0; child < childCount; ++child) {
+                    const childIndex = tasksModel.makeModelIndex(row, child);
+                    if (childIndex.valid
+                            && !Boolean(taskRole(childIndex,
+                                TaskManager.AbstractTasksModel.IsMinimized)))
+                        tasksModel.requestPublishDelegateGeometry(
+                            childIndex, globalRect, delegateItem);
+                }
+                return;
+            }
+        }
+        tasksModel.requestPublishDelegateGeometry(parentIndex, globalRect,
+            delegateItem);
+    }
+
+    // Basis-, Overlay- und Kantenfenster lösen einander ab. Wird eines gerade
+    // erst gemappt, kann die Veröffentlichung noch auf eine fehlende Fläche
+    // treffen; ein zweiter Durchlauf kurz danach fängt das ab.
+    function republishTaskGeometry() {
+        var repeaters = [baseRepeater, overlayRepeater, edgeGeometryRepeater];
+        for (var r = 0; r < repeaters.length; ++r) {
+            var repeater = repeaters[r];
+            if (!repeater) {
+                continue;
+            }
+            for (var i = 0; i < repeater.count; ++i) {
+                var item = repeater.itemAt(i);
+                if (!item) {
+                    continue;
+                }
+                if (item.scheduleGeometryPublish) {
+                    item.scheduleGeometryPublish();
+                } else if (item.publishEdgeGeometry) {
+                    item.publishEdgeGeometry();
+                }
+            }
+        }
+    }
+
+    // A startup task has no window to activate. Remember an explicit retry
+    // until Plasma reports a window or restores the pinned launcher.
+    property var startupRetries: new Map()
+
+    function resolveStartupRetries() {
+        const now = Date.now();
+        for (const [url, deadline] of startupRetries) {
+            if (now >= deadline) {
+                startupRetries.delete(url);
+                continue;
+            }
+            const row = taskRowForLauncher(url, "");
+            if (row < 0 || launcherUrlAtTaskRow(row) !== url)
+                continue;
+            const idx = modelIndex(row);
+            if (taskRole(idx, TaskManager.AbstractTasksModel.IsStartup))
+                continue;
+            startupRetries.delete(url);
+            if (taskRole(idx, TaskManager.AbstractTasksModel.IsLauncher))
+                launchNewInstance(row);
+        }
+        if (!startupRetries.size)
+            startupRetryTimer.stop();
+    }
+
+    Timer {
+        id: startupRetryTimer
+        interval: 250
+        repeat: true
+        onTriggered: root.resolveStartupRetries()
+    }
+
+    function openTask(row, launcher) {
+        const url = launcherUrlAtTaskRow(row);
+        if (url && taskRole(modelIndex(row), TaskManager.AbstractTasksModel.IsStartup)) {
+            startupRetries.set(url, Date.now() + 10000);
+            startupRetryTimer.start();
+            return;
+        }
+        startupRetries.delete(url);
+        if (launcher) {
+            launchNewInstance(row);
+        } else {
+            var windowIndex = preferredWindowIndex(row);
+            if (!taskRole(windowIndex, TaskManager.AbstractTasksModel.IsActive)) {
+                tasksModel.requestActivate(windowIndex);
+            }
+        }
+    }
+
+    function allTaskWindowsHaveState(row, stateRole, parentState,
+            modelChildCount) {
+        var parentIndex = modelIndex(row);
+        if (!isGroup(row)) {
+            return Boolean(parentState);
+        }
+
+        // modelChildCount is passed so the binding is reevaluated whenever a
+        // grouped task gains or loses a child window.
+        var childCount = tasksModel.rowCount(parentIndex);
+        if (childCount === 0) {
+            return Boolean(parentState);
+        }
+        for (var child = 0; child < childCount; ++child) {
+            if (!Boolean(taskRole(tasksModel.makeModelIndex(row, child),
+                    stateRole))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function anyTaskWindowCan(row, capabilityRole, parentCapability,
+            modelChildCount) {
+        var parentIndex = modelIndex(row);
+        if (!isGroup(row)) {
+            return Boolean(parentCapability);
+        }
+
+        var childCount = tasksModel.rowCount(parentIndex);
+        for (var child = 0; child < childCount; ++child) {
+            if (Boolean(taskRole(tasksModel.makeModelIndex(row, child),
+                    capabilityRole))) {
+                return true;
+            }
+        }
+        return Boolean(parentCapability) && childCount === 0;
+    }
+
+    function setTaskMinimized(row, minimized) {
+        var parentIndex = modelIndex(row);
+        if (!isGroup(row)) {
+            if (Boolean(taskRole(parentIndex,
+                    TaskManager.AbstractTasksModel.IsMinimizable))
+                    && Boolean(taskRole(parentIndex,
+                        TaskManager.AbstractTasksModel.IsMinimized)) !== minimized) {
+                tasksModel.requestToggleMinimized(parentIndex);
+            }
+            return;
+        }
+
+        var childCount = tasksModel.rowCount(parentIndex);
+        for (var child = 0; child < childCount; ++child) {
+            var childIndex = tasksModel.makeModelIndex(row, child);
+            if (Boolean(taskRole(childIndex,
+                    TaskManager.AbstractTasksModel.IsMinimizable))
+                    && Boolean(taskRole(childIndex,
+                        TaskManager.AbstractTasksModel.IsMinimized)) !== minimized) {
+                tasksModel.requestToggleMinimized(childIndex);
+            }
+        }
+    }
+
+    function setTaskMaximized(row, maximized) {
+        var parentIndex = modelIndex(row);
+        if (!isGroup(row)) {
+            if (Boolean(taskRole(parentIndex,
+                    TaskManager.AbstractTasksModel.IsMaximizable))
+                    && Boolean(taskRole(parentIndex,
+                        TaskManager.AbstractTasksModel.IsMaximized)) !== maximized) {
+                tasksModel.requestToggleMaximized(parentIndex);
+            }
+            return;
+        }
+
+        var childCount = tasksModel.rowCount(parentIndex);
+        for (var child = 0; child < childCount; ++child) {
+            var childIndex = tasksModel.makeModelIndex(row, child);
+            if (Boolean(taskRole(childIndex,
+                    TaskManager.AbstractTasksModel.IsMaximizable))
+                    && Boolean(taskRole(childIndex,
+                        TaskManager.AbstractTasksModel.IsMaximized)) !== maximized) {
+                tasksModel.requestToggleMaximized(childIndex);
+            }
+        }
+    }
+
+    function taskCanLaunchNewInstance(row, parentCapability,
+            modelChildCount) {
+        var parentIndex = modelIndex(row);
+        if (Boolean(taskRole(parentIndex,
+                TaskManager.AbstractTasksModel.IsLauncher))) {
+            return true;
+        }
+        if (anyTaskWindowCan(row,
+                TaskManager.AbstractTasksModel.CanLaunchNewInstance,
+                parentCapability, modelChildCount)) {
+            return true;
+        }
+
+        var launcher = taskRole(parentIndex,
+            TaskManager.AbstractTasksModel.LauncherUrlWithoutIcon)
+            || taskRole(parentIndex,
+                TaskManager.AbstractTasksModel.LauncherUrl);
+        return String(launcher || "").length > 0;
+    }
+
+    // Startup and window tasks can be different delegates for the same icon.
+    property var launchLifts: new Map()
+
+    function rememberLaunchLift(key, lift) {
+        if (lift === 0) {
+            launchLifts.delete(key);
+        } else {
+            launchLifts.set(key, {lift: lift, time: Date.now()});
+            if (launchLifts.size > 32)
+                launchLifts.delete(launchLifts.keys().next().value);
+        }
+    }
+
+    function takeLaunchLift(key) {
+        const sample = launchLifts.get(key);
+        launchLifts.delete(key);
+        return sample && Date.now() - sample.time <= 160 ? sample.lift : 0;
+    }
+
+    function launchNewInstance(row) {
+        var parentIndex = modelIndex(row);
+        if (Boolean(taskRole(parentIndex, TaskManager.AbstractTasksModel.IsLauncher))) {
+            const repeater = overlayVisible ? overlayRepeater : baseRepeater;
+            const item = repeater.itemAt(row);
+            if (item) item.triggerLaunchBounce();
+        }
+        if (!isGroup(row)) {
+            tasksModel.requestNewInstance(parentIndex);
+            return;
+        }
+
+        var childCount = tasksModel.rowCount(parentIndex);
+        for (var child = 0; child < childCount; ++child) {
+            var childIndex = tasksModel.makeModelIndex(row, child);
+            if (Boolean(taskRole(childIndex,
+                    TaskManager.AbstractTasksModel.CanLaunchNewInstance))) {
+                tasksModel.requestNewInstance(childIndex);
+                return;
+            }
+        }
+        if (childCount > 0) {
+            tasksModel.requestNewInstance(tasksModel.makeModelIndex(row, 0));
+        }
+    }
+
+    function closeTask(row) {
+        var parentIndex = modelIndex(row);
+        if (!isGroup(row)) {
+            tasksModel.requestClose(parentIndex);
+            return;
+        }
+
+        for (var child = tasksModel.rowCount(parentIndex) - 1;
+                child >= 0; --child) {
+            var childIndex = tasksModel.makeModelIndex(row, child);
+            if (Boolean(taskRole(childIndex,
+                    TaskManager.AbstractTasksModel.IsClosable))) {
+                tasksModel.requestClose(childIndex);
+            }
+        }
+    }
+
+    function startInteractiveForceQuit() {
+        windowActions.startInteractiveForceQuit();
+    }
+
+    function launcherUrl(task) {
+        if (!task) {
+            return "";
+        }
+        var value = task.LauncherUrlWithoutIcon || task.LauncherUrl || "";
+        return String(value);
+    }
+
+    function launcherExists(task) {
+        var url = launcherUrl(task);
+        return url.length > 0 && tasksModel.launcherPosition(url) !== -1;
+    }
+
+    function pinnedLauncherForIdentity(launcherUrl, appId) {
+        var targetAppId = AppGroupStore.normalizeAppId(
+            appId || launcherUrl);
+        if (!targetAppId) {
+            return "";
+        }
+        var launchers = tasksModel.launcherList || [];
+        for (var index = 0; index < launchers.length; ++index) {
+            if (AppGroupStore.normalizeAppId(launchers[index])
+                    === targetAppId) {
+                return normalizedLauncherUrl(launchers[index]);
+            }
+        }
+        return "";
+    }
+
+    function isFinderLauncher(url, appId) {
+        const identity = /(^|[/:])org\.kde\.dolphin(?:\.desktop)?$/i;
+        return url === "preferred://filemanager" || identity.test(url) || identity.test(appId);
+    }
+
+    function isFinderTaskRow(row) {
+        const index = modelIndex(row);
+        return isFinderLauncher(launcherUrlAtTaskRow(row),
+            String(taskRole(index, TaskManager.AbstractTasksModel.AppId) || ""));
+    }
+
+    function scheduleLauncherChange(url, pinned) {
+        var stableUrl = String(url || "");
+        if (stableUrl.length === 0 || (!pinned && isFinderLauncher(stableUrl, ""))) {
+            return;
+        }
+        if (!pinned)
+            forgetRecentApp(RecentAppStore.keyFor(stableUrl, ""));
+
+        // Qt dismisses the Options submenu after its action returns.
+        pendingLauncherToggle = stableUrl;
+        pendingLauncherPinned = pinned;
+        launcherToggleTimer.restart();
+    }
+
+    function applyPendingLauncherToggle() {
+        var url = pendingLauncherToggle;
+        pendingLauncherToggle = "";
+        if (url.length === 0) {
+            return;
+        }
+
+        const pinned = tasksModel.launcherPosition(url) !== -1;
+        if (pinned === pendingLauncherPinned) return;
+        if (pendingLauncherPinned) {
+            tasksModel.requestAddLauncher(url);
+        } else {
+            tasksModel.requestRemoveLauncher(url);
+        }
+    }
+
+    Timer {
+        id: launcherToggleTimer
+
+        interval: 0
+        repeat: false
+        onTriggered: root.applyPendingLauncherToggle()
+    }
+
+    // ---- Add Apps picker -------------------------------------------------
+
+    // The picker needs the native app list (plugin API 3). With an older plugin
+    // in memory the menu entries stay hidden instead of failing.
+    readonly property bool addAppsAvailable: pluginCheck.apiVersion >= 3
+    property string pendingAddAppsGroup: ""
+    property var pendingAddAppsPlan: null
+
+    function openAddApps(groupId) {
+        if (!addAppsAvailable) {
+            return;
+        }
+        // Like the launcher toggle: close the menu first and let a root-owned
+        // timer do the work in the next event turn, so nothing is shown or
+        // changed from inside MenuItem.onTriggered.
+        pendingAddAppsGroup = String(groupId || "");
+        closeOpenContextMenu();
+        addAppsOpenTimer.restart();
+    }
+
+    function showAddApps() {
+        addAppsLoader.active = true;
+        var dialog = addAppsLoader.item;
+        if (!dialog) {
+            return;
+        }
+        dialog.existingGroups = appGroups;
+        dialog.pinnedLaunchers = tasksModel.launcherList || [];
+        dialog.preferredGroupId = pendingAddAppsGroup;
+        dialog.visible = true;
+        dialog.raise();
+        dialog.requestActivate();
+    }
+
+    function scheduleAddAppsPlan(plan) {
+        pendingAddAppsPlan = plan;
+        addAppsApplyTimer.restart();
+    }
+
+    function applyAddAppsPlan() {
+        var plan = pendingAddAppsPlan;
+        pendingAddAppsPlan = null;
+        if (!plan) {
+            return;
+        }
+        for (var index = 0; index < plan.addLaunchers.length; ++index) {
+            if (tasksModel.launcherPosition(plan.addLaunchers[index]) === -1) {
+                tasksModel.requestAddLauncher(plan.addLaunchers[index]);
+            }
+        }
+        saveAppGroups(plan.groups);
+    }
+
+    Timer {
+        id: addAppsOpenTimer
+
+        interval: 0
+        repeat: false
+        onTriggered: root.showAddApps()
+    }
+
+    Timer {
+        id: addAppsApplyTimer
+
+        interval: 0
+        repeat: false
+        onTriggered: root.applyAddAppsPlan()
+    }
+
+    // Created on first use and then kept; nothing is destroyed while a window
+    // of the shell is still being polished.
+    Loader {
+        id: addAppsLoader
+
+        active: false
+        sourceComponent: AddAppsDialog {
+            onPlanReady: (plan) => root.scheduleAddAppsPlan(plan)
+        }
+    }
+
+    function normalizedLauncherUrl(value) {
+        return AppGroupStore.normalizeLauncherUrl(value);
+    }
+
+    function parseAppGroups(serializedGroups) {
+        return AppGroupStore.parse(serializedGroups,
+            i18n("Application"), i18n("Group"));
+    }
+
+    function saveAppGroups(groups) {
+        Plasmoid.configuration.appGroups =
+            AppGroupStore.serialize(groups);
+        scheduleTaskLayoutRefresh();
+    }
+
+    // A recent key is recorded only on a new unpinned application launch.
+    // Existing tasks at startup seed the observation set; this avoids silently
+    // bringing back something that the user removed from the Dock earlier.
+    // Give the KWin minimize-effect its real per-window Dock tile geometry.
+    // This must target the individual minimized window model index, not a
+    // whole app group or all its open windows.
+    function publishMinimizedGeometry(tile) {
+        if (!taskModelReady || !tile || !tile.modelData
+                || !tile.modelData.modelIndex?.valid) return;
+        const win = tile.inOverlay ? overlayWindow : baseWindow;
+        if (!win || !win.visible) return;
+        const origin = windowScreenOrigin(win);
+        if (!origin) return;
+        const offset = tile.mapToItem(null, 0, 0);
+        const rect = Qt.rect(origin.x + offset.x, origin.y + offset.y,
+            tile.width, tile.height);
+        tasksModel.requestPublishDelegateGeometry(
+            tile.modelData.modelIndex, rect, tile);
+    }
+
+    readonly property var pendingMinimizeTargets: {
+        void taskLayoutRevision;
+        void minimizedTileCount;
+        const targets=[];
+        if (!taskModelReady) return targets;
+        let earlierMinimized=0;
+        for (let row=0;row<taskCount;++row) {
+            const idx=modelIndex(row);
+            if (Boolean(taskRole(idx, TaskManager.AbstractTasksModel.IsLauncher))
+                    || (!Boolean(taskRole(idx, TaskManager.AbstractTasksModel.IsWindow))
+                    && !Boolean(taskRole(idx, TaskManager.AbstractTasksModel.IsGroupParent))))
+                continue;
+            const windows=windowsInfoForTask(row,0);
+            for (const entry of windows) {
+                if (entry.isMinimized) {
+                    ++earlierMinimized;
+                    continue;
+                }
+                if (!entry.modelIndex?.valid || !entry.winId) continue;
+                targets.push({
+                    key:String(entry.winId), modelIndex:entry.modelIndex,
+                    slot:minimizedDockStartIndex+earlierMinimized
+                });
+            }
+        }
+        return targets;
+    }
+
+    function publishPendingMinimizeGeometry(tile) {
+        if (!taskModelReady || !tile || !tile.modelData?.modelIndex?.valid) return;
+        const win=tile.inOverlay ? overlayWindow : baseWindow;
+        if (!win || !win.visible) return;
+        const origin=windowScreenOrigin(win);
+        if (!origin) return;
+        const offset=tile.mapToItem(null,0,0);
+        const rect=Qt.rect(origin.x+offset.x,origin.y+offset.y,
+            tile.width,tile.height);
+        tasksModel.requestPublishDelegateGeometry(tile.modelData.modelIndex,
+            rect,tile);
+    }
+
+    function collectMinimizedWindows() {
+        var tiles = [];
+        if (!taskModelReady) return tiles;
+        for (var row = 0; row < taskCount; ++row) {
+            var idx = modelIndex(row);
+            if (Boolean(taskRole(idx, TaskManager.AbstractTasksModel.IsLauncher)))
+                continue;
+            if (!Boolean(taskRole(idx, TaskManager.AbstractTasksModel.IsWindow))
+                    && !Boolean(taskRole(idx,
+                        TaskManager.AbstractTasksModel.IsGroupParent)))
+                continue;
+            var appId = String(taskRole(idx, TaskManager.AbstractTasksModel.AppId) || "");
+            var launcher = launcherUrlAtTaskRow(row);
+            var delegate = taskDelegateForRow(row);
+            var icon = delegate ? delegate.originalAppIcon
+                : iconForRecentLauncher(launcher, appId);
+            var entries = windowsInfoForTask(row, Number(taskRole(idx,
+                TaskManager.AbstractTasksModel.ChildCount)));
+            for (var i = 0; i < entries.length; ++i) {
+                if (!entries[i].isMinimized || !entries[i].modelIndex.valid)
+                    continue;
+                tiles.push({
+                    title:String(entries[i].title || taskRole(idx,
+                        TaskManager.AbstractTasksModel.AppName) || i18n("Window")),
+                    appIcon:icon,
+                    windowId:entries[i].winId,
+                    modelIndex:entries[i].modelIndex,
+                    key:String(entries[i].winId || (row + "." + i))
+                });
+            }
+        }
+        return tiles;
+    }
+
+    function restoreMinimizedWindow(entry) {
+        if (entry && entry.modelIndex && entry.modelIndex.valid)
+            tasksModel.requestActivate(entry.modelIndex);
+    }
+
+    function closeMinimizedWindow(entry) {
+        if (entry && entry.modelIndex && entry.modelIndex.valid)
+            tasksModel.requestClose(entry.modelIndex);
+    }
+
+    // Native recent apps represent user-visible programs, not background
+    // services such as KDED or NoDisplay=true import helpers.
+    function isVisibleRecentApplication(launcher, appId) {
+        const launcherKey = RecentAppStore.keyFor(launcher, "");
+        const appKey = RecentAppStore.keyFor("", appId);
+        for (let row = 0; row < recentInstalledApps.count; ++row) {
+            const idx = recentInstalledApps.index(row, 0);
+            const installedKey = RecentAppStore.keyFor(
+                recentInstalledApps.data(idx, Qt.UserRole + 6), "");
+            if (installedKey && (installedKey === launcherKey
+                    || installedKey === appKey)) return true;
+        }
+        return false;
+    }
+
+    function iconForRecentLauncher(launcher, appId) {
+        const key = RecentAppStore.keyFor(launcher, appId);
+        // Native InstalledAppsModel roles: icon=Qt.UserRole+4, URL=+6.
+        for (let row = 0; row < recentInstalledApps.count; ++row) {
+            const idx = recentInstalledApps.index(row, 0);
+            if (RecentAppStore.keyFor(
+                    recentInstalledApps.data(idx, Qt.UserRole + 6), "") !== key)
+                continue;
+            const icon = String(recentInstalledApps.data(idx,
+                Qt.UserRole + 4) || "");
+            if (icon) return icon;
+        }
+        return fallbackIconName(launcher, appId);
+    }
+
+    function recentModelState() {
+        var pins = (tasksModel.launcherList || []).map(
+            pin => RecentAppStore.keyFor(pin, ""));
+        var runningKeys = [];
+        var candidates = [];
+        var seen = {};
+        if (!taskModelReady) {
+            return {pinnedKeys:pins, runningKeys:[], candidates:[]};
+        }
+        for (var row = 0; row < taskCount; ++row) {
+            var idx = modelIndex(row);
+            if (Boolean(taskRole(idx, TaskManager.AbstractTasksModel.IsLauncher))
+                    || (!Boolean(taskRole(idx, TaskManager.AbstractTasksModel.IsWindow))
+                        && !Boolean(taskRole(idx, TaskManager.AbstractTasksModel.IsGroupParent)))
+                    || isFinderTaskRow(row)) {
+                continue;
+            }
+            var launcher = launcherUrlAtTaskRow(row);
+            var appId = String(taskRole(idx, TaskManager.AbstractTasksModel.AppId) || "");
+            var key = RecentAppStore.keyFor(launcher, appId);
+            if (!key || pins.indexOf(key) !== -1 || seen[key]
+                    || appGroupForTask(row, launcher, appId)
+                    || !isVisibleRecentApplication(launcher, appId)) continue;
+            seen[key] = true;
+            runningKeys.push(key);
+            var entry = RecentAppStore.cleanEntry({
+                launcher:launcher, appId:appId,
+                name:String(taskRole(idx, TaskManager.AbstractTasksModel.AppName)
+                    || taskRole(idx, Qt.DisplayRole) || key),
+                icon:iconForRecentLauncher(launcher, appId)
+            });
+            if (entry) candidates.push(entry);
+        }
+        return {pinnedKeys:pins, runningKeys:runningKeys, candidates:candidates};
+    }
+
+    // Match the last-used ordering of the native Dock when focus switches
+    // between already running (but unpinned) applications.
+    function activeRecentKey() {
+        if (!taskModelReady) return "";
+        const idx = tasksModel.activeTask;
+        if (!idx || !idx.valid) return "";
+        const launcher = normalizedLauncherUrl(
+            taskRole(idx, TaskManager.AbstractTasksModel.LauncherUrlWithoutIcon)
+            || taskRole(idx, TaskManager.AbstractTasksModel.LauncherUrl));
+        const appId = String(taskRole(idx,
+            TaskManager.AbstractTasksModel.AppId) || "");
+        return RecentAppStore.keyFor(launcher, appId);
+    }
+
+    function noteRecentActivation() {
+        if (!taskModelReady || !recentHistoryInitialized) return;
+        const key = activeRecentKey();
+        if (!key || key === previousActivatedRecentKey) return;
+        previousActivatedRecentKey = key;
+        const state = recentState;
+        if (state.pinnedKeys.indexOf(key) !== -1
+                || suppressedRecentKeys.indexOf(key) !== -1
+                || recentAppHistory[0]?.key === key) return;
+        const entry = state.candidates.find(candidate => candidate.key === key);
+        if (!entry) return;
+        recentAppHistory = RecentAppStore.remember(recentAppHistory, [entry]);
+        Plasmoid.configuration.recentApps = JSON.stringify(recentAppHistory);
+    }
+
+    function updateRecentHistory() {
+        if (!taskModelReady) return;
+        var state = recentState;
+        var running = state.runningKeys || [];
+        if (!recentHistoryInitialized) {
+            recentAppHistory = RecentAppStore.parse(Plasmoid.configuration.recentApps);
+            previousRecentRunningKeys = running.slice();
+            previousActivatedRecentKey = activeRecentKey();
+            recentHistoryInitialized = true;
+            return;
+        }
+        var fresh = state.candidates.filter(entry =>
+            previousRecentRunningKeys.indexOf(entry.key) === -1
+            && suppressedRecentKeys.indexOf(entry.key) === -1);
+        if (fresh.length > 0) {
+            recentAppHistory = RecentAppStore.remember(recentAppHistory, fresh);
+            Plasmoid.configuration.recentApps = JSON.stringify(recentAppHistory);
+        }
+        previousRecentRunningKeys = running.slice();
+        suppressedRecentKeys = suppressedRecentKeys.filter(
+            key => running.indexOf(key) !== -1);
+    }
+
+    function forgetRecentApp(key) {
+        if (!key) return;
+        if (suppressedRecentKeys.indexOf(key) === -1)
+            suppressedRecentKeys = suppressedRecentKeys.concat([key]);
+        recentAppHistory = RecentAppStore.without(recentAppHistory, key);
+        Plasmoid.configuration.recentApps = JSON.stringify(recentAppHistory);
+    }
+
+    property string pendingRecentLaunch: ""
+    property int recentLaunchAttempts: 0
+
+    function openRecentApp(entry) {
+        if (!entry || !RecentAppStore.launchableUrl(entry.launcher)) return;
+        // This model has its own private launcher list; it never changes pins
+        // or a user-visible task row. requestNewInstance uses Plasma's native
+        // KIO application launch path (unlike Folder.AppLauncher.openUrl).
+        pendingRecentLaunch = entry.launcher;
+        recentLaunchAttempts = 0;
+        recentLaunchModel.launcherList = [entry.launcher];
+        recentLaunchTimer.restart();
+    }
+
+    function tryRecentLaunch() {
+        if (!pendingRecentLaunch) {
+            recentLaunchTimer.stop();
+            return;
+        }
+        for (let row = 0; row < recentLaunchModel.rowCount(); ++row) {
+            const idx = recentLaunchModel.makeModelIndex(row);
+            if (!Boolean(recentLaunchModel.data(idx,
+                    TaskManager.AbstractTasksModel.IsLauncher))) continue;
+            const url = String(recentLaunchModel.data(idx,
+                TaskManager.AbstractTasksModel.LauncherUrlWithoutIcon)
+                || recentLaunchModel.data(idx,
+                    TaskManager.AbstractTasksModel.LauncherUrl) || "");
+            if (RecentAppStore.keyFor(url, "")
+                    !== RecentAppStore.keyFor(pendingRecentLaunch, ""))
+                continue;
+            recentLaunchModel.requestNewInstance(idx);
+            pendingRecentLaunch = "";
+            recentLaunchTimer.stop();
+            recentLaunchCleanupTimer.restart();
+            return;
+        }
+        ++recentLaunchAttempts;
+        if (recentLaunchAttempts >= 20) {
+            console.warn("Tahoe Dock recent launcher missing", pendingRecentLaunch);
+            pendingRecentLaunch = "";
+            recentLaunchTimer.stop();
+            recentLaunchModel.launcherList = [];
+        }
+    }
+
+    Timer {
+        id: recentLaunchTimer
+        interval: 80
+        repeat: true
+        onTriggered: root.tryRecentLaunch()
+    }
+
+    Timer {
+        id: recentLaunchCleanupTimer
+        interval: 800
+        repeat: false
+        onTriggered: recentLaunchModel.launcherList = []
+    }
+
+    function pinRecentApp(entry) {
+        if (!entry || !RecentAppStore.launchableUrl(entry.launcher)) return;
+        if (tasksModel.launcherPosition(entry.launcher) < 0)
+            tasksModel.requestAddLauncher(entry.launcher);
+        forgetRecentApp(entry.key);
+    }
+
+    // A recent application can be dragged into the pinned part of the Dock.
+    // Do not mutate the TasksModel from a DragHandler callback; doing so can
+    // remove its delegate while the pointer handler still owns its grab.
+    property var recentDragState: null
+
+    function startRecentDrag(tile, sceneX, sceneY) {
+        const launcher = RecentAppStore.launchableUrl(tile.modelData.launcher);
+        const prefix = "applications:";
+        if (!launcher.startsWith(prefix)) return;
+        const id = launcher.substring(prefix.length);
+        if (!/^[a-z0-9._+-]+\.desktop$/i.test(id)) return;
+        const pinnedCount = lastPinnedTaskVisualIndex + 1;
+        if (pinnedCount <= 0) return;
+
+        const centers = [];
+        for (let index = 0; index < pinnedCount; ++index) {
+            const dockIndex = taskDockStartIndex + index;
+            centers.push(tile.inOverlay
+                ? overlayContent.centerForVisualIndex(dockIndex)
+                : baseCenterForIndex(dockIndex));
+        }
+        recentDragState = {
+            key: String(tile.modelData.key),
+            id: id, sceneX:sceneX, sceneY:sceneY,
+            centers:centers, slot:-1
+        };
+        overlayCloseTimer.stop();
+        dockHideTimer.stop();
+        revealDock();
+        if (tile.inOverlay) overlayOpen = true;
+    }
+
+    function moveRecentDrag(tile, sceneX, sceneY) {
+        const current = recentDragState;
+        if (!current || current.key !== String(tile.modelData.key)) return;
+        tile.dragOffsetX = sceneX - current.sceneX;
+        tile.dragOffsetY = sceneY - current.sceneY;
+        const main = isVertical ? sceneY : sceneX;
+        const crossDistance = Math.abs(isVertical
+            ? sceneX - current.sceneX : sceneY - current.sceneY);
+        const centers = current.centers;
+        let slot = -1;
+        if (centers.length > 0
+                && crossDistance < maximumIconSize * 1.3
+                && main >= centers[0] - baseIconSize
+                && main <= centers[centers.length - 1] + baseIconSize) {
+            slot = centers.length;
+            for (let index = 0; index < centers.length; ++index) {
+                if (main < centers[index]) {
+                    slot = index;
+                    break;
+                }
+            }
+        }
+        if (slot !== current.slot) {
+            // The existing launcher gap shows the proposed insertion point.
+            recentDragState = Object.assign({}, current, {slot:slot});
+            launcherDropSlot = slot;
+        }
+    }
+
+    function finishRecentDrag(tile) {
+        const dropped = recentDragState;
+        recentDragState = null;
+        launcherDropSlot = -1;
+        if (dropped && dropped.slot >= 0) {
+            const key = dropped.key;
+            const id = dropped.id;
+            const slot = dropped.slot;
+            Qt.callLater(() => {
+                if (root.pinAtDropSlot(id, slot)) {
+                    root.forgetRecentApp(key);
+                }
+            });
+        }
+        scheduleOverlayClose();
+        scheduleDockHide();
+    }
+
+    function launcherUrlAtTaskRow(row) {
+        if (!taskModelReady || row < 0 || row >= taskCount) {
+            return "";
+        }
+        var index = modelIndex(row);
+        return normalizedLauncherUrl(
+            taskRole(index,
+                TaskManager.AbstractTasksModel.LauncherUrlWithoutIcon)
+            || taskRole(index, TaskManager.AbstractTasksModel.LauncherUrl)
+            || "");
+    }
+
+    function appGroupForLauncher(launcherUrl) {
+        return AppGroupStore.findGroupForLauncher(
+            appGroups, launcherUrl);
+    }
+
+    function appGroupById(groupId) {
+        return AppGroupStore.findGroupById(appGroups, groupId);
+    }
+
+    function appGroupMemberForLauncher(launcherUrl) {
+        var target = normalizedLauncherUrl(launcherUrl);
+        var group = appGroupForLauncher(target);
+        if (!group) {
+            return null;
+        }
+        for (var index = 0; index < group.members.length; ++index) {
+            if (normalizedLauncherUrl(group.members[index].launcher)
+                    === target) {
+                return group.members[index];
+            }
+        }
+        return null;
+    }
+
+    function appGroupForTask(row, launcherTarget, appId) {
+        var launcher = normalizedLauncherUrl(launcherTarget);
+        if (!launcher) {
+            launcher = launcherUrlAtTaskRow(row);
+        }
+        return AppGroupStore.findGroupForIdentity(
+            appGroups, launcher, appId);
+    }
+
+    function appGroupIdForTask(row) {
+        return row >= 0 && row < taskLayout.groupIdByRow.length
+            ? taskLayout.groupIdByRow[row] : "";
+    }
+
+    function stableVisualIndexForModelIndex(row) {
+        return row >= 0 && row < taskLayout.visualByRow.length
+            ? taskLayout.visualByRow[row] : -1;
+    }
+
+    function stableModelIndexForVisualIndex(visualIndex) {
+        return visualIndex >= 0
+            && visualIndex < taskLayout.modelByVisual.length
+            ? taskLayout.modelByVisual[visualIndex] : -1;
+    }
+
+    function isAppGroupLeaderTask(row, groupId) {
+        return AppGroupStore.isLeader(taskLayout, row, groupId);
+    }
+
+    function taskDelegateForRow(row) {
+        if (row < 0) {
+            return null;
+        }
+        return baseRepeater.itemAt(row) || overlayRepeater.itemAt(row);
+    }
+
+    function fallbackIconName(launcherUrl, appId) {
+        var iconName = String(appId || "").trim();
+        if (iconName) {
+            if (iconName.toLowerCase().endsWith(".desktop")) {
+                iconName = iconName.substring(0, iconName.length - 8);
+            }
+            return iconName;
+        }
+        var launcher = normalizedLauncherUrl(launcherUrl);
+        launcher = launcher.replace(/^application:\/\//, "")
+            .replace(/^applications:/, "");
+        var slashIndex = launcher.lastIndexOf("/");
+        if (slashIndex >= 0) {
+            launcher = launcher.substring(slashIndex + 1);
+        }
+        if (launcher.toLowerCase().endsWith(".desktop")) {
+            launcher = launcher.substring(0, launcher.length - 8);
+        }
+        return launcher || "application-x-executable";
+    }
+
+    function taskSnapshot(row) {
+        var delegate = taskDelegateForRow(row);
+        var index = modelIndex(row);
+        var appId = delegate
+            ? String(delegate.taskAppId || "")
+            : String(taskRole(index,
+                TaskManager.AbstractTasksModel.AppId) || "");
+        var runtimeLauncher = launcherUrlAtTaskRow(row);
+        if (!runtimeLauncher && delegate) {
+            runtimeLauncher =
+                normalizedLauncherUrl(delegate.launcherTarget);
+        }
+        var launcher = pinnedLauncherForIdentity(runtimeLauncher, appId)
+            || runtimeLauncher;
+        if (!launcher) {
+            return null;
+        }
+        var stableAppId = appId
+            || AppGroupStore.normalizeAppId(launcher);
+        var name = delegate
+            ? String(delegate.originalAppName || "")
+            : String(taskRole(index,
+                TaskManager.AbstractTasksModel.AppName)
+                || taskRole(index, Qt.DisplayRole) || "");
+        return {
+            launcher: launcher,
+            name: name || i18n("Application"),
+            icon: fallbackIconName(launcher, stableAppId),
+            appId: stableAppId
+        };
+    }
+
+    function taskRowForLauncher(launcherUrl, appId) {
+        return AppGroupStore.rowForIdentity(
+            taskLayout, launcherUrl, appId);
+    }
+
+    function groupRuntimeMembers(group, includeWindows) {
+        void taskLayoutRevision;
+        var result = [];
+        if (!group || !group.members) {
+            return result;
+        }
+        for (var index = 0; index < group.members.length; ++index) {
+            var storedMember = group.members[index];
+            var row = taskRowForLauncher(storedMember.launcher,
+                storedMember.appId);
+            var delegate = taskDelegateForRow(row);
+            var runtimeMember = {
+                launcher: storedMember.launcher,
+                name: delegate
+                    ? String(delegate.originalAppName)
+                    : storedMember.name,
+                icon: delegate
+                    ? delegate.originalAppIcon
+                    : storedMember.icon,
+                appId: delegate
+                    ? String(delegate.taskAppId || "")
+                    : storedMember.appId,
+                running: delegate
+                    ? Boolean(delegate.runningTask) : false,
+                active: delegate
+                    ? Boolean(delegate.taskIsActive) : false,
+                attention: delegate ? delegate.taskNeedsAttention : false
+            };
+            if (includeWindows) {
+                runtimeMember.windows =
+                    delegate && delegate.runningTask
+                        ? windowsInfoForTask(row,
+                            Number(delegate.childCount)) : [];
+            }
+            result.push(runtimeMember);
+        }
+        return result;
+    }
+
+    function groupPreviewItems(group) {
+        return groupRuntimeMembers(group).slice(0, 4);
+    }
+
+    // Läuft gerade eine Anwendung aus dieser Gruppe? Anders als bei den
+    // Dateiordnern braucht das kein Raten: groupRuntimeMembers() verbindet
+    // jedes gespeicherte Mitglied mit seiner Task-Zeile und weiß damit
+    // sicher, ob es ein Fenster hat.
+    function appGroupHasRunningMember(group) {
+        var members = groupRuntimeMembers(group);
+        for (var index = 0; index < members.length; ++index) {
+            if (members[index].running) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function groupHasRuntimeState(group, stateName) {
+        var members = groupRuntimeMembers(group);
+        for (var index = 0; index < members.length; ++index) {
+            if (Boolean(members[index][stateName])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function groupProgress(group) {
+        // Keep the native progress state as explicit binding dependencies.
+        void progressController.appProgressState;
+        void progressController.unityState;
+        void progressController.appCompletionState;
+
+        var result = {
+            visible: false,
+            progress: 0,
+            indeterminate: false,
+            completing: false
+        };
+        var members = groupRuntimeMembers(group);
+        for (var index = 0; index < members.length; ++index) {
+            var member = members[index];
+            var progress = progressController.getAppProgress(
+                member.appId || "", member.launcher || "");
+            if (!progress.visible) {
+                continue;
+            }
+            result.visible = true;
+            result.progress = Math.max(result.progress,
+                Number(progress.progress || 0));
+            result.indeterminate = result.indeterminate
+                || Boolean(progress.indeterminate);
+            result.completing = result.completing
+                || Boolean(progress.completing);
+        }
+        return result;
+    }
+
+    function groupBadgeCount(group) {
+        // Keep the badge state as explicit binding dependencies.
+        void progressController.unityCountState;
+        void progressController.notificationCounts;
+
+        var counts = [];
+        var members = groupRuntimeMembers(group);
+        for (var index = 0; index < members.length; ++index) {
+            var member = members[index];
+            counts.push(progressController.getAppBadgeCount(
+                member.appId || "", member.launcher || ""));
+        }
+        return BadgeStore.groupBadgeCount(counts);
+    }
+
+    function canGroupAppSnapshots(source, target) {
+        if (!source || !target || source.launcher === target.launcher) {
+            return false;
+        }
+        var sourceAppId = AppGroupStore.normalizeAppId(
+            source.appId || source.launcher);
+        var targetAppId = AppGroupStore.normalizeAppId(
+            target.appId || target.launcher);
+        if (sourceAppId && sourceAppId === targetAppId) {
+            return false;
+        }
+
+        var targetGroup = AppGroupStore.findGroupForIdentity(
+            appGroups, target.launcher, target.appId);
+        var sourceGroup = AppGroupStore.findGroupForIdentity(
+            appGroups, source.launcher, source.appId);
+        return !sourceGroup
+            && (!targetGroup || targetGroup.members.length < 16);
+    }
+
+    function createOrExtendAppGroup(source, target) {
+        if (!canGroupAppSnapshots(source, target)) {
+            return false;
+        }
+
+        var targetGroup = AppGroupStore.findGroupForIdentity(
+            appGroups, target.launcher, target.appId);
+
+        var nextGroups = appGroups.slice();
+        if (targetGroup) {
+            for (var groupIndex = 0;
+                    groupIndex < nextGroups.length; ++groupIndex) {
+                if (nextGroups[groupIndex].id !== targetGroup.id) {
+                    continue;
+                }
+                var updatedMembers =
+                    nextGroups[groupIndex].members.slice();
+                updatedMembers.push(source);
+                nextGroups[groupIndex] = {
+                    version: 1,
+                    id: targetGroup.id,
+                    name: targetGroup.name,
+                    members: updatedMembers
+                };
+                break;
+            }
+        } else {
+            nextGroups.push({
+                version: 1,
+                id: "group-" + Date.now().toString(36)
+                    + "-" + Math.floor(Math.random() * 1679616).toString(36),
+                name: i18n("Group"),
+                members: [target, source]
+            });
+        }
+
+        if (tasksModel.launcherPosition(source.launcher) === -1) {
+            tasksModel.requestAddLauncher(source.launcher);
+        }
+        if (tasksModel.launcherPosition(target.launcher) === -1) {
+            tasksModel.requestAddLauncher(target.launcher);
+        }
+        saveAppGroups(nextGroups);
+        return true;
+    }
+
+    function renameAppGroup(groupId, name) {
+        var trimmedName = String(name || "").trim();
+        if (!trimmedName) {
+            return;
+        }
+        var nextGroups = appGroups.slice();
+        for (var index = 0; index < nextGroups.length; ++index) {
+            if (nextGroups[index].id !== groupId) {
+                continue;
+            }
+            nextGroups[index] = {
+                version: 1,
+                id: nextGroups[index].id,
+                name: trimmedName,
+                members: nextGroups[index].members.slice()
+            };
+            saveAppGroups(nextGroups);
+            return;
+        }
+    }
+
+    function removeAppFromGroup(groupId, launcherUrl) {
+        var targetLauncher = normalizedLauncherUrl(launcherUrl);
+        var nextGroups = [];
+        for (var groupIndex = 0;
+                groupIndex < appGroups.length; ++groupIndex) {
+            var group = appGroups[groupIndex];
+            if (group.id !== groupId) {
+                nextGroups.push(group);
+                continue;
+            }
+            var remainingMembers = [];
+            for (var memberIndex = 0;
+                    memberIndex < group.members.length; ++memberIndex) {
+                if (group.members[memberIndex].launcher
+                        !== targetLauncher) {
+                    remainingMembers.push(group.members[memberIndex]);
+                }
+            }
+            if (remainingMembers.length >= 2) {
+                nextGroups.push({
+                    version: 1,
+                    id: group.id,
+                    name: group.name,
+                    members: remainingMembers
+                });
+            }
+        }
+        saveAppGroups(nextGroups);
+        updateActiveAppGroupPopup();
+    }
+
+    function ungroupAppGroup(groupId) {
+        var nextGroups = [];
+        for (var index = 0; index < appGroups.length; ++index) {
+            if (appGroups[index].id !== groupId) {
+                nextGroups.push(appGroups[index]);
+            }
+        }
+        closeAppGroupPopup();
+        saveAppGroups(nextGroups);
+    }
+
+    function activateGroupMember(launcherUrl) {
+        var member = appGroupMemberForLauncher(launcherUrl);
+        var row = taskRowForLauncher(launcherUrl,
+            member ? member.appId : "");
+        if (row < 0) {
+            return;
+        }
+        var index = modelIndex(row);
+        openTask(row, Boolean(taskRole(index,
+            TaskManager.AbstractTasksModel.IsLauncher)));
+    }
+
+    function launchGroupMemberNewInstance(launcherUrl) {
+        var member = appGroupMemberForLauncher(launcherUrl);
+        var row = taskRowForLauncher(launcherUrl,
+            member ? member.appId : "");
+        if (row >= 0) {
+            launchNewInstance(row);
+        }
+    }
+
+    function activateGroupWindow(windowIndex) {
+        if (windowIndex && windowIndex.valid) {
+            tasksModel.requestActivate(windowIndex);
+        }
+    }
+
+    function closeGroupWindow(windowIndex) {
+        if (windowIndex && windowIndex.valid) {
+            tasksModel.requestClose(windowIndex);
+        }
+    }
+
+    function scheduleTaskLayoutRefresh() {
+        taskLayoutRefreshTimer.restart();
+    }
+
+    function scheduleActiveAppGroupPopupRefresh() {
+        if (appGroupPopup.visible || appGroupPopupOpenPending) {
+            appGroupPopupRefreshTimer.restart();
+        }
+    }
+
+    property int dragOriginIndex: -1
+    property int dragTargetIndex: -1
+    property int dragOriginVisualIndex: -1
+    property var dragOriginSnapshot: null
+    property int groupDropCandidateIndex: -1
+    property int groupDropTargetIndex: -1
+    property var groupDropTargetSnapshot: null
+    property real dragStartSceneMain: 0
+    property real dragStartSceneCross: 0
+    property bool dragAwayFromDock: false
+    property bool dragWillUnpin: false
+    property real dragStartSlotCenterMain: 0
+    property var dragSlotCenters: []
+    property bool dragInOverlay: false
+    property bool reorderAnimationActive: false
+    readonly property bool taskDragActive: dragOriginIndex >= 0
+
+    function moveTaskTo(row, targetRow) {
+        var target = Math.max(0, Math.min(taskCount - 1, targetRow));
+        if (target !== row && !isFinderTaskRow(row) && !isFinderTaskRow(target)
+                && tasksModel.move(row, target)) {
+            tasksModel.syncLaunchers();
+            return true;
+        }
+        return false;
+    }
+
+    function moveTask(row, offset) {
+        var visualIndex = stableVisualIndexForModelIndex(row);
+        var targetVisualIndex = Math.max(0, Math.min(
+            taskVisualCount - 1, visualIndex + offset));
+        var targetRow =
+            stableModelIndexForVisualIndex(targetVisualIndex);
+        if (targetRow >= 0 && moveTaskTo(row, targetRow)) {
+            reorderAnimationActive = true;
+            reorderAnimationTimer.restart();
+        }
+    }
+
+    // Reordering previews move visual slots without mutating TaskManager.
+    // Centered group drops deliberately keep both slots stable so the target
+    // remains underneath the dragged icon and can show its accept animation.
+    function visualIndexForModelIndex(index) {
+        var stableIndex = stableVisualIndexForModelIndex(index);
+        if (!taskDragActive || dragTargetIndex < 0) {
+            return stableIndex;
+        }
+        return AppGroupStore.visualIndexForDrag(stableIndex,
+            dragOriginVisualIndex, dragTargetIndex,
+            groupDropCandidateIndex >= 0);
+    }
+
+    function modelIndexForVisualIndex(index) {
+        var stableIndex;
+        if (!taskDragActive || dragTargetIndex < 0) {
+            stableIndex = index;
+        } else {
+            stableIndex = AppGroupStore.stableIndexForDragVisual(
+                index, dragOriginVisualIndex, dragTargetIndex,
+                groupDropCandidateIndex >= 0);
+        }
+        return stableModelIndexForVisualIndex(stableIndex);
+    }
+
+    function dockIndexOffset(index) {
+        return desktopSwitcherLeadingExtent
+            + index * (baseIconSize + itemSpacing)
+            + sectionGapBeforeDockIndex(index);
+    }
+
+    function sectionGapBeforeDockIndex(index) {
+        var result = 0;
+        for (var breakIndex = 0;
+                breakIndex < sectionBreakAfterDockIndices.length;
+                ++breakIndex) {
+            if (index > sectionBreakAfterDockIndices[breakIndex]) {
+                result += utilitySectionGap;
+            }
+        }
+        return result;
+    }
+
+    function hasSectionBreakAfterDockIndex(index) {
+        return sectionBreakAfterDockIndices.indexOf(index) !== -1;
+    }
+
+    function baseCenterForIndex(index) {
+        return mainMargin + dockIndexOffset(index) + baseIconSize / 2
+            + (index >= taskDockStartIndex + launcherDropSlot ? launcherGap : 0);
+    }
+
+    function baseSeparatorPositionAfter(index) {
+        return baseCenterForIndex(index) + baseIconSize / 2
+            + (itemSpacing + utilitySectionGap) / 2;
+    }
+
+    function baseDesktopSwitcherStart() {
+        if (desktopSwitcherOnLeft || dockItemCount === 0) {
+            return mainMargin;
+        }
+        return mainMargin + iconRestMainLength
+            + desktopSwitcherSectionSpacing;
+    }
+
+    function baseDesktopSeparatorPosition() {
+        if (!desktopSwitcherVisible || dockItemCount === 0) {
+            return 0;
+        }
+        return desktopSwitcherOnLeft
+            ? mainMargin + desktopSwitcherMainExtent
+                + desktopSwitcherSectionSpacing / 2
+            : mainMargin + iconRestMainLength
+                + desktopSwitcherSectionSpacing / 2;
+    }
+
+    function baseIndexAtMainPosition(pos) {
+        var count = taskVisualCount;
+        if (count <= 0) {
+            return -1;
+        }
+        var bestIndex = 0;
+        var minDiff = Math.abs(pos
+            - baseCenterForIndex(taskDockStartIndex));
+        for (var i = 1; i < count; ++i) {
+            var diff = Math.abs(pos
+                - baseCenterForIndex(taskDockStartIndex + i));
+            if (diff < minDiff) {
+                minDiff = diff;
+                bestIndex = i;
+            }
+        }
+        return bestIndex;
+    }
+
+    function handleTaskDragStarted(delegate, sceneX, sceneY) {
+        if (delegate.appGroupMember) {
+            return;
+        }
+        var sourceSnapshot = taskSnapshot(delegate.index);
+        if (!sourceSnapshot) {
+            return;
+        }
+        dragOriginIndex = delegate.index;
+        dragOriginSnapshot = sourceSnapshot;
+        dragOriginVisualIndex =
+            stableVisualIndexForModelIndex(delegate.index);
+        dragTargetIndex = dragOriginVisualIndex;
+        groupDropCandidateIndex = -1;
+        groupDropTargetIndex = -1;
+        groupDropTargetSnapshot = null;
+        dragAwayFromDock = false;
+        dragWillUnpin = false;
+        dragInOverlay = delegate.inOverlay;
+        dragStartSceneCross = isVertical ? sceneX : sceneY;
+        dragSlotCenters = Array.from({length:taskVisualCount}, (_, index) => {
+            const dockIndex = taskDockStartIndex + index;
+            return dragInOverlay ? overlayContent.centerForVisualIndex(dockIndex)
+                                 : baseCenterForIndex(dockIndex);
+        });
+
+        overlayCloseTimer.stop();
+        dockHideTimer.stop();
+        if (dragInOverlay) {
+            overlayOpen = true;
+            dragStartSceneMain = isVertical ? sceneY : sceneX;
+            dragStartSlotCenterMain =
+                overlayContent.centerForModelIndex(delegate.index);
+        } else {
+            dragStartSceneMain = isVertical ? sceneY : sceneX;
+            dragStartSlotCenterMain = baseCenterForIndex(
+                taskDockStartIndex + dragOriginVisualIndex);
+        }
+    }
+
+    function updateGroupDropCandidate(targetRow) {
+        var targetSnapshot = targetRow >= 0
+            ? taskSnapshot(targetRow) : null;
+        if (!canGroupAppSnapshots(dragOriginSnapshot,
+                targetSnapshot)) {
+            groupDropCandidateIndex = -1;
+            groupDropTargetIndex = -1;
+            groupDropTargetSnapshot = null;
+            return;
+        }
+        if (groupDropCandidateIndex === targetRow
+                && groupDropTargetSnapshot
+                && groupDropTargetSnapshot.launcher
+                    === targetSnapshot.launcher) {
+            return;
+        }
+        groupDropCandidateIndex = targetRow;
+        groupDropTargetIndex = targetRow;
+        groupDropTargetSnapshot = targetSnapshot;
+    }
+
+    function handleTaskDragMoved(delegate, sceneX, sceneY, modifiers) {
+        if (!taskDragActive) {
+            return;
+        }
+
+        overlayCloseTimer.stop();
+        dockHideTimer.stop();
+
+        const currentSceneCross = isVertical ? sceneX : sceneY;
+        const crossDirection = dockLocation === PlasmaCore.Types.LeftEdge
+            || dockLocation === PlasmaCore.Types.TopEdge ? 1 : -1;
+        const distanceFromShelf = crossDirection * (currentSceneCross - dragStartSceneCross);
+        dragAwayFromDock = distanceFromShelf > maximumIconSize;
+        dragWillUnpin = delegate.pinned && distanceFromShelf > maximumIconSize * 1.65;
+
+        if (dragAwayFromDock) {
+            if (dragTargetIndex !== dragOriginVisualIndex) {
+                dragTargetIndex = dragOriginVisualIndex;
+                reorderAnimationActive = true;
+                reorderAnimationTimer.restart();
+            }
+            updateGroupDropCandidate(-1);
+            delegate.dragOffsetX = 0;
+            delegate.dragOffsetY = 0;
+            return;
+        }
+
+        var currentSceneMain = isVertical ? sceneY : sceneX;
+        var delta = currentSceneMain - dragStartSceneMain;
+        var dragTargetCenter = dragStartSlotCenterMain + delta;
+
+        // Use the slot positions from the start of the drag. The spring and
+        // reorder animation move the live geometry underneath the pointer.
+        let targetIndex = dragTargetIndex;
+        let distance = Math.abs(dragTargetCenter - dragSlotCenters[targetIndex]);
+        for (let index = 0; index < dragSlotCenters.length; index++) {
+            const candidateDistance = Math.abs(dragTargetCenter - dragSlotCenters[index]);
+            if (candidateDistance + 4 < distance
+                    && !isFinderTaskRow(stableModelIndexForVisualIndex(index))) {
+                targetIndex = index;
+                distance = candidateDistance;
+            }
+        }
+
+        if (targetIndex >= 0 && targetIndex < taskVisualCount
+                && targetIndex !== dragTargetIndex) {
+            dragTargetIndex = targetIndex;
+            reorderAnimationActive = true;
+            reorderAnimationTimer.restart();
+        }
+        var centeredForGrouping = Math.abs(
+            dragTargetCenter - dragSlotCenters[targetIndex])
+                <= baseIconSize * 0.65
+            && Math.abs(currentSceneCross - dragStartSceneCross)
+                <= maximumIconSize * 0.7;
+        updateGroupDropCandidate((modifiers & Qt.ShiftModifier) && centeredForGrouping
+            ? stableModelIndexForVisualIndex(targetIndex) : -1);
+
+        var currentSlotCenter = dragInOverlay
+            ? overlayContent.centerForModelIndex(delegate.index)
+            : baseCenterForIndex(taskDockStartIndex
+                + visualIndexForModelIndex(delegate.index));
+
+        var mainOffset = dragTargetCenter - currentSlotCenter;
+        if (isVertical) {
+            delegate.dragOffsetY = mainOffset;
+            delegate.dragOffsetX = 0;
+        } else {
+            delegate.dragOffsetX = mainOffset;
+            delegate.dragOffsetY = 0;
+        }
+    }
+
+    function handleTaskDragEnded() {
+        if (!taskDragActive) {
+            return;
+        }
+
+        var sourceIndex = dragOriginIndex;
+        var destinationIndex =
+            stableModelIndexForVisualIndex(dragTargetIndex);
+        var sourceSnapshot = dragOriginSnapshot;
+        // A DragHandler releases its centroid along with the grab. The
+        // last move already evaluated Shift and the target together.
+        var targetSnapshot = groupDropTargetSnapshot;
+
+        if (dragWillUnpin && sourceSnapshot) {
+            scheduleLauncherChange(sourceSnapshot.launcher, false);
+        } else if (targetSnapshot) {
+            createOrExtendAppGroup(sourceSnapshot, targetSnapshot);
+        } else if (!dragAwayFromDock && sourceIndex !== destinationIndex
+                && destinationIndex >= 0) {
+            moveTaskTo(sourceIndex, destinationIndex);
+        } else {
+            tasksModel.syncLaunchers();
+        }
+
+        dragOriginIndex = -1;
+        dragTargetIndex = -1;
+        dragOriginVisualIndex = -1;
+        dragOriginSnapshot = null;
+        dragSlotCenters = [];
+        dragAwayFromDock = false;
+        dragWillUnpin = false;
+        groupDropCandidateIndex = -1;
+        groupDropTargetIndex = -1;
+        groupDropTargetSnapshot = null;
+        reorderAnimationActive = true;
+        reorderAnimationTimer.restart();
+        scheduleOverlayClose();
+        scheduleDockHide();
+    }
+
+    Timer {
+        id: reorderAnimationTimer
+
+        interval: 210
+        repeat: false
+        onTriggered: root.reorderAnimationActive = false
+    }
+
+    Timer {
+        id: taskLayoutRefreshTimer
+
+        interval: 0
+        repeat: false
+        onTriggered: {
+            ++root.taskLayoutRevision;
+            root.updateActiveAppGroupPopup();
+            Qt.callLater(root.updateRecentHistory);
+        }
+    }
+
+    Timer {
+        id: appGroupPopupRefreshTimer
+
+        interval: 0
+        repeat: false
+        onTriggered: root.updateActiveAppGroupPopup()
+    }
+
+    // Nachzügler nach einem Fensterwechsel: die native Fläche eines gerade
+    // sichtbar gewordenen Layer-Shell-Fensters entsteht nicht zwingend im
+    // selben Ereigniszyklus. Ein zweiter Durchlauf stellt sicher, dass die
+    // Minimier-Geometrie auch dann ankommt.
+    Timer {
+        id: geometryRepublishTimer
+
+        interval: 150
+        repeat: false
+        onTriggered: root.republishTaskGeometry()
+    }
+
+    Timer {
+        id: overlayCloseTimer
+
+        // One frame gives focus time to hand off to an open popup.
+        interval: 16
+        repeat: false
+        onTriggered: {
+            if (root.overlayOpen && !root.dockResizeActive && !root.baseHovered && !root.overlayHovered
+                    && !root.edgeHovered && root.openMenuCount === 0
+                    && root.openPreviewCount === 0) {
+                root.overlayClosing = true;
+            }
+        }
+    }
+
+    Timer {
+        id: dockHideTimer
+
+        interval: 550
+        repeat: false
+        onTriggered: {
+            if (root.autoHideRequired && !root.dockResizeActive && !root.baseHovered
+                    && !root.overlayHovered && !root.edgeHovered
+                    && root.openMenuCount === 0
+                    && root.openPreviewCount === 0) {
+                root.overlayOpen = false;
+                root.revealedForMaximized = false;
+            }
+        }
+    }
+
+    Connections {
+        target: Qt.application
+
+        function onStateChanged(state) {
+            if (state !== Qt.ApplicationActive) {
+                root.closeTransientUi();
+            }
+        }
+    }
+
+    onDockWindowVisibleChanged: {
+        Qt.callLater(republishTaskGeometry);
+        geometryRepublishTimer.restart();
+    }
+
+    onAutoHideRequiredChanged: {
+        dockHideTimer.stop();
+        if (autoHideRequired) {
+            scheduleDockHide();
+        } else {
+            revealedForMaximized = false;
+        }
+    }
+
+    onFullscreenWindowPresentChanged: {
+        if (fullscreenWindowPresent) {
+            baseHovered=false; overlayHovered=false; edgeHovered=false;
+            closeTransientUi();
+            overlayOpen = false;
+            revealedForMaximized = false;
+        }
+    }
+
+    onDockLocationChanged: {
+        lastPointerMain = overlayWindowMainLength / 2;
+        closeTransientUi();
+        overlayOpen = false;
+    }
+
+    onAppGroupsChanged: {
+        scheduleTaskLayoutRefresh();
+        updateActiveAppGroupPopup();
+    }
+
+    onHasDockContentChanged: {
+        if (!hasDockContent) {
+            closeTransientUi();
+            overlayOpen = false;
+            revealedForMaximized = false;
+        }
+    }
+
+    onDesktopCountChanged: {
+        desktopCreationPending = false;
+    }
+
+    onShowFolderViewChanged: {
+        if (!showFolderView) {
+            closeFolderPopup();
+        }
+    }
+
+    onShowTrashChanged: {
+        if (!showTrash) {
+            closeTransientUi();
+        }
+    }
+
+    onShowPowerButtonChanged: {
+        if (!showPowerButton) {
+            closeTransientUi();
+        }
+    }
+
+    onPowerButtonPositionChanged: {
+        closeTransientUi();
+        lastPointerMain = overlayWindowMainLength / 2;
+        overlayOpen = false;
+    }
+
+    onConfiguredFolderUrlChanged: {
+        closeFolderPopup();
+        activeFolderUrl = configuredFolderUrl;
+        folderModel.url = String(configuredFolderUrl);
+    }
+
+    onOverlayHoveredChanged: {
+        if (folderPopup.visible && !folderPopup.hovered) {
+            if (overlayHovered) {
+                folderPopupCloseTimer.stop();
+            } else {
+                folderPopupCloseTimer.restart();
+            }
+        }
+        if (appGroupPopup.visible && !appGroupPopup.hovered) {
+            if (overlayHovered) {
+                appGroupPopupCloseTimer.stop();
+            } else {
+                appGroupPopupCloseTimer.restart();
+            }
+        }
+    }
+
+    Connections {
+        target: Plasmoid.configuration
+
+        function onLaunchersChanged() {
+            if (root.taskModelReady
+                    && !root.sameStringList(tasksModel.launcherList,
+                        Plasmoid.configuration.launchers)) {
+                tasksModel.launcherList = Plasmoid.configuration.launchers || [];
+            }
+        }
+
+        function onFolderUrlsChanged() {
+            if (root.comparableFolderUrl(root.activeFolderUrl)
+                    === root.comparableFolderUrl(root.configuredFolderUrl)
+                    || root.containsFolderUrl(
+                        Plasmoid.configuration.folderUrls || [],
+                        root.activeFolderUrl)) {
+                return;
+            }
+            root.closeFolderPopup();
+            root.activeFolderUrl = root.configuredFolderUrl;
+            folderModel.url = String(root.configuredFolderUrl);
+        }
+    }
+
+    TaskManager.TasksModel {
+        id: recentLaunchModel
+        sortMode: TaskManager.TasksModel.SortManual
+        groupMode: TaskManager.TasksModel.GroupApplications
+        separateLaunchers: true
+        launchInPlace: true
+        hideActivatedLaunchers: false
+        filterByVirtualDesktop: false
+        filterByScreen: false
+        filterByActivity: false
+        Component.onCompleted: launcherList = []
+    }
+
+    TaskManager.TasksModel {
+        id: tasksModel
+
+        sortMode: TaskManager.TasksModel.SortManual
+        groupMode: TaskManager.TasksModel.GroupApplications
+        separateLaunchers: true
+        launchInPlace: true
+        hideActivatedLaunchers: true
+        filterByVirtualDesktop: false
+        filterByScreen: false
+        filterByActivity: false
+
+        onLauncherListChanged: {
+            root.scheduleTaskLayoutRefresh();
+            if (root.taskModelReady
+                    && !root.sameStringList(launcherList,
+                        Plasmoid.configuration.launchers)) {
+                Plasmoid.configuration.launchers = launcherList;
+            }
+        }
+
+        onCountChanged: root.scheduleTaskLayoutRefresh()
+        onActiveTaskChanged: Qt.callLater(root.noteRecentActivation)
+
+        Component.onCompleted: {
+            launcherList = Plasmoid.configuration.launchers || [];
+            root.taskModelReady = true;
+            root.scheduleTaskLayoutRefresh();
+        }
+    }
+
+    Connections {
+        target: tasksModel
+
+        function onDataChanged(topLeft, bottomRight, roles) {
+            var identityChanged = !roles || roles.length === 0
+                || roles.indexOf(
+                    TaskManager.AbstractTasksModel.LauncherUrl) !== -1
+                || roles.indexOf(
+                    TaskManager.AbstractTasksModel
+                        .LauncherUrlWithoutIcon) !== -1
+                || roles.indexOf(
+                    TaskManager.AbstractTasksModel.AppId) !== -1;
+            if (identityChanged || !roles || roles.length === 0
+                    || roles.indexOf(TaskManager.AbstractTasksModel.IsMinimized) !== -1
+                    || roles.indexOf(TaskManager.AbstractTasksModel.WinIdList) !== -1
+                    || roles.indexOf(TaskManager.AbstractTasksModel.ChildCount) !== -1) {
+                root.scheduleTaskLayoutRefresh();
+            } else {
+                root.scheduleActiveAppGroupPopupRefresh();
+            }
+        }
+
+        function onModelReset() {
+            root.scheduleTaskLayoutRefresh();
+        }
+
+        function onRowsInserted() {
+            root.scheduleTaskLayoutRefresh();
+        }
+
+        function onRowsRemoved() {
+            root.scheduleTaskLayoutRefresh();
+        }
+
+        function onRowsMoved() {
+            root.scheduleTaskLayoutRefresh();
+        }
+
+        function onLayoutChanged() {
+            root.scheduleTaskLayoutRefresh();
+        }
+    }
+
+    Folder.FolderModel {
+        id: folderModel
+
+        url: String(root.configuredFolderUrl)
+        sortMode: root.activeStackSettings.sortMode
+        sortDesc: root.activeStackSettings.sortDesc
+        showHiddenFiles: root.activeStackSettings.showHidden
+        sortDirsFirst: false
+        onListingCompleted: if (automaticStackTimer.running) root.finishFolderPopupOpen()
+        onListingCanceled: if (automaticStackTimer.running) root.finishFolderPopupOpen()
+        parseDesktopFiles: true
+        // File thumbnails trigger asynchronous I/O and decoding for every
+        // visited directory. Theme icons keep this transient view responsive.
+        previews: false
+        applet: Plasmoid
+    }
+
+    Timer {
+        id: automaticStackTimer
+        interval: 180
+        onTriggered: root.finishFolderPopupOpen()
+    }
+
+    DockEffects.OpenDocumentLocator {
+        id: openDocumentLocator
+    }
+
+    Folder.FolderModel {
+        id: trashModel
+
+        url: "trash:/"
+        sortMode: 0
+        sortDesc: false
+        sortDirsFirst: true
+        applet: Plasmoid
+
+        onListingCompleted: root.updateTrashCount()
+    }
+
+    Connections {
+        target: trashModel
+
+        function onRowsInserted() {
+            root.updateTrashCount();
+        }
+
+        function onRowsRemoved() {
+            root.updateTrashCount();
+        }
+
+        function onModelReset() {
+            root.updateTrashCount();
+        }
+    }
+
+    TaskManager.VirtualDesktopInfo {
+        id: virtualDesktopInfo
+    }
+
+    TaskManager.ActivityInfo {
+        id: activityInfo
+    }
+
+    TaskManager.TasksModel {
+        id: screenWindowsModel
+
+        groupMode: TaskManager.TasksModel.GroupDisabled
+        filterByCurrentVirtualDesktop: true
+        filterByActivity: true
+        activity: activityInfo.currentActivity
+        filterByScreen: true
+        screenGeometry: baseWindow.screen
+            ? Qt.rect(baseWindow.screen.virtualX,
+                baseWindow.screen.virtualY,
+                baseWindow.screen.width,
+                baseWindow.screen.height)
+            : Qt.rect(0, 0, 0, 0)
+        filterMinimized: true
+        filterHidden: true
+
+        onCountChanged: root.scheduleScreenWindowStateUpdate()
+        Component.onCompleted:
+            root.scheduleScreenWindowStateUpdate()
+    }
+
+    Connections {
+        target: screenWindowsModel
+
+        function onDataChanged() {
+            root.scheduleScreenWindowStateUpdate();
+        }
+
+        function onModelReset() {
+            root.scheduleScreenWindowStateUpdate();
+        }
+
+        function onRowsInserted() {
+            root.scheduleScreenWindowStateUpdate();
+        }
+
+        function onRowsRemoved() {
+            root.scheduleScreenWindowStateUpdate();
+        }
+    }
+
+    // Wayland places the popup against the visual parent's bounding rectangle.
+    // This anchor survives launcher removal and follows the clicked icon.
+    Item {
+        id: iconMenuAnchor
+    }
+
+    component DockSectionDivider: Item {
+        id: divider
+
+        required property real mainCenter
+        required property real crossCenter
+        readonly property real scaledSize: root.baseIconSize
+        readonly property bool anchoredAtEnd: root.dockLocation === PlasmaCore.Types.BottomEdge
+            || root.dockLocation === PlasmaCore.Types.RightEdge
+
+        readonly property real hitLength: root.itemSpacing + root.utilitySectionGap
+        width: root.isVertical ? root.baseSurfaceCrossLength : hitLength
+        height: root.isVertical ? hitLength : root.baseSurfaceCrossLength
+        x: (root.isVertical ? crossCenter : mainCenter) - width / 2
+        y: (root.isVertical ? mainCenter : crossCenter) - height / 2
+        z: 2
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: root.isVertical ? divider.scaledSize : 1
+            height: root.isVertical ? 1 : divider.scaledSize
+            color: baseSurface.borderReference
+            opacity: 0.32
+            radius: 1
+        }
+
+        MouseArea {
+            id: resizeMouse
+
+            anchors.fill: parent
+            enabled: !root.taskDragActive
+            hoverEnabled: true
+            cursorShape: root.isVertical ? Qt.SizeHorCursor : Qt.SizeVerCursor
+            preventStealing: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            property bool resizePress: false
+            property real initialDistance: 0
+            property real initialSize: 0
+            property real maximumSize: root.iconSizeLimit
+
+            function distanceFromEdge(mouse) {
+                const window = divider.Window.window;
+                const position = mapToItem(window.contentItem, mouse.x, mouse.y);
+                const cross = root.isVertical ? position.x : position.y;
+                const length = root.isVertical ? window.width : window.height;
+                // Layer-shell windows have no global position in Qt. Measuring
+                // inward from the anchored edge remains stable as the window resizes.
+                return divider.anchoredAtEnd ? length - cross : cross;
+            }
+
+            function finishResize(commit) {
+                if (!resizePress)
+                    return;
+                resizePress = false;
+                if (commit && root.resizeIconSize !== root.configuredIconSize)
+                    Plasmoid.configuration.iconSize = root.resizeIconSize;
+                root.resizeIconSize = -1;
+                root.scheduleOverlayClose();
+                root.scheduleDockHide();
+            }
+
+            onPressed: mouse => {
+                if (mouse.button !== Qt.LeftButton || (mouse.modifiers & Qt.ControlModifier))
+                    return;
+                const screen = divider.Window.window.screen;
+                const available = root.isVertical ? screen.height : screen.width;
+                const fixedLength = root.preferredMainLength - root.dockItemCount * root.baseIconSize;
+                const fit = Math.floor((available - fixedLength) / Math.max(1, root.dockItemCount));
+                maximumSize = Math.max(root.configuredIconSize, Math.min(root.iconSizeLimit, fit));
+                initialDistance = distanceFromEdge(mouse);
+                initialSize = root.configuredIconSize;
+                resizePress = true;
+                root.resizeIconSize = Math.round(initialSize);
+                root.revealDock();
+            }
+            onPositionChanged: mouse => {
+                if (!resizePress)
+                    return;
+                const size = initialSize + distanceFromEdge(mouse) - initialDistance;
+                root.resizeIconSize = Math.round(root.boundedNumber(
+                    size, initialSize, root.minimumIconSize, maximumSize));
+            }
+            onReleased: mouse => {
+                if (resizePress)
+                    finishResize(true);
+                else if (containsMouse)
+                    dockMenu.openAtIcon(divider);
+            }
+            onCanceled: finishResize(false)
+        }
+
+        HoverHandler {
+            enabled: resizeMouse.enabled
+            cursorShape: resizeMouse.cursorShape
+        }
+    }
+
+    component DockMenuItem: QQC2.MenuItem {
+        id: menuItem
+
+        background: Rectangle {
+            implicitWidth: 190
+            radius: 6
+            color: menuItem.enabled && (menuItem.highlighted || menuItem.down)
+                ? Qt.alpha(Kirigami.Theme.textColor, menuItem.down ? 0.20 : 0.13)
+                : "transparent"
+        }
+    }
+
+    component DockMenu: QQC2.Menu {
+        padding: 5
+        delegate: DockMenuItem {}
+
+        background: Kirigami.ShadowedRectangle {
+            implicitWidth: 200
+            radius: 12
+            color: Kirigami.Theme.backgroundColor
+            border.width: 1
+            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.15)
+            shadow.yOffset: 2
+            shadow.size: 8
+            shadow.color: "#4d000000"
+        }
+    }
+
+    component TrackedMenu: DockMenu {
+        id: trackedMenu
+
+        function openAtIcon(item) {
+            openAtPoint(item, Qt.point(item.width / 2, item.height / 2), item.scaledSize / 2 + 4);
+        }
+
+        function openAtPoint(item, point, gap) {
+            const surface = item.Window.window.contentItem;
+            const center = item.mapToItem(surface, point.x, point.y);
+            const menuWidth = width;
+            iconMenuAnchor.parent = surface;
+            iconMenuAnchor.width = root.isVertical ? 2 * gap : menuWidth;
+            iconMenuAnchor.height = root.isVertical ? 1 : 2 * gap;
+            iconMenuAnchor.x = Math.round(center.x - iconMenuAnchor.width / 2);
+            iconMenuAnchor.y = Math.round(center.y - iconMenuAnchor.height / 2);
+            const x = !root.isVertical ? 0 : root.dockLocation === PlasmaCore.Types.LeftEdge
+                ? iconMenuAnchor.width : -menuWidth;
+            const y = root.isVertical ? -implicitHeight / 2
+                : root.dockLocation === PlasmaCore.Types.TopEdge ? iconMenuAnchor.height : -implicitHeight;
+            popup(iconMenuAnchor, Math.round(x), Math.round(y));
+        }
+
+        property bool countedAsOpen: false
+
+        closePolicy: QQC2.Popup.CloseOnEscape
+            | QQC2.Popup.CloseOnPressOutside
+            | QQC2.Popup.CloseOnReleaseOutside
+            | QQC2.Popup.CloseOnPressOutsideParent
+            | QQC2.Popup.CloseOnReleaseOutsideParent
+
+        Component.onCompleted: root.configureContextMenu(trackedMenu)
+
+        onOpened: {
+            if (!countedAsOpen) {
+                countedAsOpen = true;
+                root.menuOpened(trackedMenu);
+            }
+        }
+        onClosed: {
+            if (countedAsOpen) {
+                countedAsOpen = false;
+                root.menuClosed(trackedMenu);
+            }
+        }
+        Component.onDestruction: {
+            if (countedAsOpen) {
+                root.menuClosed(trackedMenu);
+            }
+        }
+    }
+
+    TrackedMenu {
+        id: minimizedWindowMenu
+        width: 260
+        property var entry: null
+        function showFor(item) {
+            entry = item.modelData;
+            openAtIcon(item);
+        }
+        DockMenuItem {
+            text: i18n("Restore")
+            onTriggered: root.restoreMinimizedWindow(minimizedWindowMenu.entry)
+        }
+        DockMenuItem {
+            text: i18n("Close Window")
+            onTriggered: root.closeMinimizedWindow(minimizedWindowMenu.entry)
+        }
+    }
+
+    TrackedMenu {
+        id: recentMenu
+        width: 260
+        property var entry: ({key:"", launcher:"", name:"", icon:""})
+        function showFor(item) {
+            entry = item.modelData;
+            openAtIcon(item);
+        }
+
+        DockMenuItem {
+            text: i18n("Open")
+            onTriggered: root.openRecentApp(recentMenu.entry)
+        }
+        DockMenu {
+            title: i18n("Options")
+            DockMenuItem {
+                text: i18n("Keep in Dock")
+                onTriggered: root.pinRecentApp(recentMenu.entry)
+            }
+            DockMenuItem {
+                text: i18n("Remove from Recents")
+                onTriggered: root.forgetRecentApp(recentMenu.entry.key)
+            }
+        }
+    }
+
+    TrackedMenu {
+        id: taskMenu
+        width: 292
+        property bool switchingFromDock: false
+        property Transition fadeOut: Transition {
+            NumberAnimation { property: "opacity"; to: 0; duration: 85 }
+        }
+        exit: switchingFromDock ? null : fadeOut
+        onClosed: switchingFromDock = false
+        delegate: DockMenuItem {
+            visible: (subMenu !== windowActionsMenu || taskMenu.task.runningTask)
+                && (subMenu !== dockOptionsMenu || !taskMenu.task.finderTask)
+        }
+
+        property Item sourceItem: null
+        // Qt can still polish the popup after its launcher's row disappears.
+        // Own the menu at Dock scope and anchor it to the persistent surface.
+        property var task: ({
+            index: -1, launcherTarget: "", runningTask: false, pinned: false,
+            launcherOnly: false, finderTask: false, canOpenNewInstance: false, hasRecentShare: false, recentShareUrl: "",
+            canMinimize: false, canMaximize: false, canClose: false, appName: ""
+        })
+        onSourceItemChanged: if (!sourceItem && visible) close()
+
+        readonly property int taskIndex: sourceItem ? sourceItem.index : -1
+
+        function showFor(item) {
+            sourceItem = item;
+            const details = {};
+            for (const key of ["childCount", "runningTask", "pinned", "launcherOnly", "launcherTarget",
+                               "canOpenNewInstance", "finderTask", "appName", "hasRecentShare",
+                               "recentShareDevice", "recentShareUrl", "allMinimized",
+                               "allMaximized", "groupParent", "canMinimize", "canMaximize", "canClose"]) {
+                details[key] = item[key];
+            }
+            task = details;
+            openAtIcon(item);
+        }
+
+        property var windowEntries: []
+        readonly property var windowHandles: windowEntries
+            .filter(entry => entry.winId)
+            .map(entry => String(entry.winId))
+
+        onAboutToShow: windowEntries = taskMenu.task.runningTask
+            ? root.windowsInfoForTask(taskMenu.taskIndex, taskMenu.task.childCount)
+            : []
+
+        Instantiator {
+            model: taskMenu.windowEntries
+            delegate: DockMenuItem {
+                required property var modelData
+                text: String(modelData.title).replace(/&/g, "&&") || taskMenu.task.appName
+                icon.name: modelData.isActive ? "object-select-symbolic" : ""
+                icon.color: Kirigami.Theme.textColor
+                enabled: modelData.modelIndex.valid
+                onTriggered: {
+                    if (modelData.modelIndex.valid) {
+                        tasksModel.requestActivate(modelData.modelIndex);
+                    }
+                }
+            }
+            onObjectAdded: (index, item) => taskMenu.insertItem(index, item)
+            onObjectRemoved: (index, item) => taskMenu.removeItem(item)
+        }
+
+        DockMenuItem {
+            text: i18n("Show All Windows")
+            visible: taskMenu.windowHandles.length > 0
+            onTriggered: windowActions.showWindows(taskMenu.windowHandles)
+        }
+
+        QQC2.MenuSeparator {
+            visible: taskMenu.windowEntries.length > 0
+        }
+
+        DockMenuItem {
+            text: i18n("Open")
+            visible: !taskMenu.task.runningTask && !taskMenu.task.finderTask
+            icon.name: "system-run"
+            onTriggered: root.openTask(taskMenu.taskIndex,
+                taskMenu.task.launcherOnly)
+        }
+
+        DockMenuItem {
+            text: taskMenu.task.finderTask ? i18n("New Finder Window") : i18n("New Window")
+            visible: taskMenu.task.canOpenNewInstance
+            onTriggered: root.launchNewInstance(taskMenu.taskIndex)
+        }
+
+        DockMenuItem {
+            text: taskMenu.task.hasRecentShare
+                ? i18n("Open again from %1", taskMenu.task.recentShareDevice)
+                : ""
+            icon.name: "preferences-kde-connect"
+            visible: taskMenu.task.hasRecentShare && taskMenu.task.recentShareUrl.length > 0
+            onTriggered: {
+                if (taskMenu.task.recentShareUrl.length > 0) {
+                    kdeConnectMonitor.openShareUrl(taskMenu.task.recentShareUrl);
+                }
+            }
+        }
+
+        QQC2.MenuSeparator {
+            visible: !taskMenu.task.finderTask
+        }
+
+        DockMenu {
+            id: dockOptionsMenu
+            title: i18n("Options")
+            DockMenuItem {
+                text: taskMenu.task.pinned
+                    ? i18n("Remove from Dock") : i18n("Keep in Dock")
+                icon.name: taskMenu.task.pinned ? "list-remove" : "bookmark-new"
+                enabled: taskMenu.task.launcherTarget.length > 0
+                onTriggered:
+                    root.scheduleLauncherChange(taskMenu.task.launcherTarget, !taskMenu.task.pinned)
+            }
+
+            DockMenuItem {
+                text: i18n("Add Apps…")
+                visible: root.addAppsAvailable
+                onTriggered: root.openAddApps("")
+            }
+
+            DockMenuItem {
+                text: root.isVertical ? i18n("Move Up") : i18n("Move Left")
+                icon.name: root.isVertical ? "go-up" : "go-previous"
+                visible: taskMenu.task.pinned
+                enabled: root.stableVisualIndexForModelIndex(
+                    taskMenu.taskIndex) > 0
+                onTriggered: root.moveTask(taskMenu.taskIndex, -1)
+            }
+
+            DockMenuItem {
+                text: root.isVertical ? i18n("Move Down") : i18n("Move Right")
+                icon.name: root.isVertical ? "go-down" : "go-next"
+                visible: taskMenu.task.pinned
+                enabled: root.stableVisualIndexForModelIndex(
+                    taskMenu.taskIndex) < root.taskVisualCount - 1
+                onTriggered: root.moveTask(taskMenu.taskIndex, 1)
+            }
+
+        }
+
+        QQC2.MenuSeparator {
+            visible: taskMenu.task.runningTask
+        }
+
+        DockMenu {
+            id: windowActionsMenu
+            title: i18n("Window Actions")
+
+            DockMenuItem {
+                text: taskMenu.task.allMinimized
+                    ? (taskMenu.task.groupParent
+                        ? i18n("Restore All") : i18n("Restore"))
+                    : (taskMenu.task.groupParent
+                        ? i18n("Minimize All") : i18n("Minimize"))
+                enabled: taskMenu.task.canMinimize
+                onTriggered: root.setTaskMinimized(taskMenu.taskIndex,
+                    !taskMenu.task.allMinimized)
+            }
+
+            DockMenuItem {
+                text: taskMenu.task.allMaximized
+                    ? (taskMenu.task.groupParent
+                        ? i18n("Restore All Window Sizes") : i18n("Restore Window Size"))
+                    : (taskMenu.task.groupParent
+                        ? i18n("Maximize All") : i18n("Maximize"))
+                enabled: taskMenu.task.canMaximize
+                onTriggered: root.setTaskMaximized(taskMenu.taskIndex,
+                    !taskMenu.task.allMaximized)
+            }
+
+            DockMenuItem {
+                text: taskMenu.task.groupParent
+                    ? i18n("Close All Windows") : i18n("Close")
+                enabled: taskMenu.task.canClose
+                onTriggered: root.closeTask(taskMenu.taskIndex)
+            }
+
+            QQC2.MenuSeparator {}
+
+            DockMenuItem {
+                text: i18n("Force Quit Application…")
+                enabled: windowActions.interactiveForceQuitAvailable
+                onTriggered: root.startInteractiveForceQuit()
+            }
+        }
+    }
+
+    component RecentAppDelegate: DockItem {
+        id: recentTile
+        required property int index
+        required property var modelData
+        readonly property int dockIndex: root.recentDockStartIndex + index
+        appName: String(modelData.name || i18n("Application"))
+        appIcon: String(modelData.icon || "application-x-executable")
+        baseSize: root.baseIconSize
+        iconRasterSize: Math.ceil(root.maximumIconSize)
+        targetScale: inOverlay ? overlayContent.scaleAtDockIndex(dockIndex) : 1.0
+        scaleResponse: root.magnificationSpring
+        scaleDamping: root.magnificationDamping
+        crossIconExtent: inOverlay ? root.maximumIconSize : root.baseIconSize
+        isVertical: root.isVertical
+        location: root.dockLocation
+        screenEdgeMargin: root.panelEdgeMargin
+        fullscreenContext: root.fullscreenWindowPresent
+        showRunningIndicator: false
+        dragEnabled: true
+        previewAvailable: false
+        anyPreviewOpen: root.openPreviewCount > 0
+        suppressTooltip: root.openMenuCount > 0
+        x: root.isVertical ? (inOverlay ? 0 : root.crossMargin)
+            : (inOverlay ? overlayContent.centerForVisualIndex(dockIndex)
+                : root.baseCenterForIndex(dockIndex)) - scaledSize / 2
+        y: root.isVertical
+            ? (inOverlay ? overlayContent.centerForVisualIndex(dockIndex)
+                : root.baseCenterForIndex(dockIndex)) - scaledSize / 2
+            : (inOverlay ? 0 : root.crossMargin)
+        edgePointerOver: inOverlay && overlayContent.edgeOverIndex(dockIndex)
+        onClicked: root.openRecentApp(modelData)
+        onContextMenuRequested: recentMenu.showFor(recentTile)
+        onDragStarted: (sceneX, sceneY) =>
+            root.startRecentDrag(recentTile, sceneX, sceneY)
+        onDragMoved: (sceneX, sceneY, modifiers) =>
+            root.moveRecentDrag(recentTile, sceneX, sceneY)
+        onDragEnded: root.finishRecentDrag(recentTile)
+
+        // Keep the shelf revealed while the label popup is visible.
+        property bool previewCountedAsOpen: false
+        onPreviewVisibilityChanged: (visible) => {
+            if (visible && !previewCountedAsOpen) {
+                previewCountedAsOpen = true;
+                root.previewOpened();
+            } else if (!visible && previewCountedAsOpen) {
+                previewCountedAsOpen = false;
+                root.previewClosed();
+            }
+        }
+        Component.onDestruction: {
+            if (previewCountedAsOpen) root.previewClosed();
+        }
+    }
+
+    component PendingMinimizeGeometryDelegate: Item {
+        id: futureMinimizedTile
+        required property int index
+        required property var modelData
+        property bool inOverlay: false
+        width: root.baseIconSize
+        height: root.baseIconSize * 1.52
+        z: -100
+        opacity: 0.01
+        visible: true
+        enabled: false
+        // One future tile increases the centered shelf's main extent by
+        // one icon pitch, moving its screen origin half a pitch backward.
+        readonly property real projectedCenterShift:
+            (root.baseIconSize + root.itemSpacing) / 2
+        x: root.isVertical ? (inOverlay ? 0 : root.crossMargin)
+            : (inOverlay ? overlayContent.centerForVisualIndex(modelData.slot)
+                : root.baseCenterForIndex(modelData.slot))
+                - projectedCenterShift - width/2
+        y: root.isVertical
+            ? (inOverlay ? overlayContent.centerForVisualIndex(modelData.slot)
+                : root.baseCenterForIndex(modelData.slot))
+                - projectedCenterShift - height/2
+            : (inOverlay ? 0 : root.crossMargin)
+
+        Timer {
+            id: pendingGeometryTimer
+            interval: 35
+            repeat: false
+            onTriggered: root.publishPendingMinimizeGeometry(futureMinimizedTile)
+        }
+        Component.onCompleted: pendingGeometryTimer.restart()
+        onXChanged: pendingGeometryTimer.restart()
+        onYChanged: pendingGeometryTimer.restart()
+        onModelDataChanged: pendingGeometryTimer.restart()
+        Connections {
+            target: root
+            function onTaskLayoutRevisionChanged() {
+                pendingGeometryTimer.restart()
+            }
+        }
+    }
+
+    component MinimizedWindowDelegate: DockItem {
+        id: minimizedTile
+        required property int index
+        required property var modelData
+        readonly property int dockIndex: root.minimizedDockStartIndex + index
+        appName: String(modelData.title || i18n("Minimized Window"))
+        // The native Mac uses the window's small thumbnail with an app badge.
+        // On Wayland a minimized window may no longer have a capturable frame;
+        // the paper/window tile remains usable in that case.
+        appIcon: "x-office-document"
+        readonly property bool windowPreviewReady:
+            Boolean(captureLoader.item && captureLoader.item.hasThumbnail)
+        hideAppIcon: windowPreviewReady
+        baseSize: root.baseIconSize
+        iconRasterSize: Math.ceil(root.maximumIconSize)
+        targetScale: inOverlay ? overlayContent.scaleAtDockIndex(dockIndex) : 1.0
+        scaleResponse: root.magnificationSpring
+        scaleDamping: root.magnificationDamping
+        crossIconExtent: inOverlay ? root.maximumIconSize : root.baseIconSize
+        isVertical: root.isVertical
+        location: root.dockLocation
+        screenEdgeMargin: root.panelEdgeMargin
+        fullscreenContext: root.fullscreenWindowPresent
+        dragEnabled: false
+        showRunningIndicator: false
+        previewAvailable: false
+        anyPreviewOpen: root.openPreviewCount > 0
+        suppressTooltip: root.openMenuCount > 0
+        x: root.isVertical ? (inOverlay ? 0 : root.crossMargin)
+            : (inOverlay ? overlayContent.centerForVisualIndex(dockIndex)
+                : root.baseCenterForIndex(dockIndex)) - scaledSize / 2
+        y: root.isVertical
+            ? (inOverlay ? overlayContent.centerForVisualIndex(dockIndex)
+                : root.baseCenterForIndex(dockIndex)) - scaledSize / 2
+            : (inOverlay ? 0 : root.crossMargin)
+        edgePointerOver: inOverlay && overlayContent.edgeOverIndex(dockIndex)
+        onClicked: root.restoreMinimizedWindow(modelData)
+        onContextMenuRequested: minimizedWindowMenu.showFor(minimizedTile)
+
+        Timer {
+            id: minimizedGeometryTimer
+            interval: 35
+            repeat: false
+            onTriggered: root.publishMinimizedGeometry(minimizedTile)
+        }
+        Component.onCompleted: minimizedGeometryTimer.restart()
+        onXChanged: minimizedGeometryTimer.restart()
+        onYChanged: minimizedGeometryTimer.restart()
+        onWidthChanged: minimizedGeometryTimer.restart()
+        onHeightChanged: minimizedGeometryTimer.restart()
+        onModelDataChanged: minimizedGeometryTimer.restart()
+        Connections {
+            target: root
+            function onDockWindowVisibleChanged() {
+                minimizedGeometryTimer.restart();
+            }
+            function onTaskLayoutRevisionChanged() {
+                minimizedGeometryTimer.restart();
+            }
+        }
+
+        // The label popup must participate in the same hover hold as app
+        // launchers, including when its model row disappears.
+        property bool previewCountedAsOpen: false
+        onPreviewVisibilityChanged: (visible) => {
+            if (visible && !previewCountedAsOpen) {
+                previewCountedAsOpen = true;
+                root.previewOpened();
+            } else if (!visible && previewCountedAsOpen) {
+                previewCountedAsOpen = false;
+                root.previewClosed();
+            }
+        }
+        Component.onDestruction: {
+            if (previewCountedAsOpen) root.previewClosed();
+        }
+
+        // Use Plasma's own Wayland window stream. This is ephemeral: frames
+        // are never saved to disk, and hidden surfaces do not capture.
+        // If the stream cannot start, keep the existing document icon.
+        Item {
+            id: miniatureWindow
+            z: 800
+            width: minimizedTile.scaledSize * 0.94
+            height: minimizedTile.scaledSize * 0.82
+            x: (minimizedTile.scaledSize - width) / 2
+            y: (minimizedTile.scaledSize - height) / 2
+            visible: minimizedTile.windowPreviewReady
+
+            Rectangle {
+                anchors.fill: parent
+                radius: Math.max(3, width * 0.10)
+                color: Kirigami.Theme.backgroundColor
+                border.width: 1
+                border.color: Qt.rgba(0, 0, 0, 0.20)
+            }
+        }
+
+        Loader {
+            id: captureLoader
+            z: 801
+            width: minimizedTile.scaledSize * 0.94
+            height: minimizedTile.scaledSize * 0.82
+            x: (minimizedTile.scaledSize - width) / 2
+            y: (minimizedTile.scaledSize - height) / 2
+            active: Boolean(minimizedTile.modelData.windowId)
+                && Boolean(minimizedTile.Window.window
+                    && minimizedTile.Window.window.visible)
+            // Allow the pipeline to initialise before showing the first frame.
+            opacity: minimizedTile.windowPreviewReady ? 1 : 0.001
+            sourceComponent: PipeWireThumbnail {
+                windowId: minimizedTile.modelData.windowId
+            }
+        }
+
+        // Badge is independent of the document tile and moves with the icon.
+        Rectangle {
+            z: 900
+            width: Math.max(19, minimizedTile.scaledSize * 0.36)
+            height: width
+            radius: width * 0.23
+            color: Kirigami.Theme.backgroundColor
+            border.width: 1
+            border.color: Qt.rgba(0,0,0,0.18)
+            x: minimizedTile.isVertical ? minimizedTile.scaledSize-width
+                : minimizedTile.scaledSize-width
+            y: minimizedTile.isVertical ? minimizedTile.scaledSize-width
+                : minimizedTile.scaledSize-width
+            Kirigami.Icon {
+                anchors.fill: parent
+                anchors.margins: 2
+                source: minimizedTile.modelData.appIcon
+                roundToIconSize: false
+                smooth: true
+            }
+        }
+    }
+
+    component TaskDelegate: DockItem {
+        id: taskDelegate
+
+        required property int index
+        required property var model
+        property real displayScale: 1.0
+        property real displayCrossExtent: root.baseIconSize
+        readonly property string originalAppName:
+            String(model.AppName || model.display || i18n("Application"))
+        readonly property var originalAppIcon:
+            model.decoration || "application-x-executable"
+        readonly property string taskAppId: String(model.AppId || "")
+
+        readonly property bool launcherOnly: Boolean(model.IsLauncher)
+        readonly property bool runningTask: !launcherOnly
+            && (Boolean(model.IsWindow)
+                || Boolean(model.IsStartup)
+                || Boolean(model.IsGroupParent))
+        readonly property bool groupParent: Boolean(model.IsGroupParent)
+        readonly property int childCount: Number(model.ChildCount)
+        readonly property bool pinned: Boolean(model.HasLauncher)
+            || root.launcherExists(model)
+        readonly property string launcherTarget: root.launcherUrl(model)
+        readonly property string launchIdentity:
+            AppGroupStore.normalizeAppId(launcherTarget || taskAppId)
+        readonly property bool canOpenNewInstance:
+            root.taskCanLaunchNewInstance(index,
+                Boolean(model.CanLaunchNewInstance), Number(model.ChildCount))
+        readonly property bool allMinimized: runningTask
+            && root.allTaskWindowsHaveState(index,
+                TaskManager.AbstractTasksModel.IsMinimized,
+                Boolean(model.IsMinimized), Number(model.ChildCount))
+        readonly property bool allMaximized: runningTask
+            && root.allTaskWindowsHaveState(index,
+                TaskManager.AbstractTasksModel.IsMaximized,
+                Boolean(model.IsMaximized), Number(model.ChildCount))
+        readonly property bool canMinimize: runningTask
+            && root.anyTaskWindowCan(index,
+                TaskManager.AbstractTasksModel.IsMinimizable,
+                Boolean(model.IsMinimizable), Number(model.ChildCount))
+        readonly property bool canMaximize: runningTask
+            && root.anyTaskWindowCan(index,
+                TaskManager.AbstractTasksModel.IsMaximizable,
+                Boolean(model.IsMaximizable), Number(model.ChildCount))
+        readonly property bool canClose: runningTask
+            && root.anyTaskWindowCan(index,
+                TaskManager.AbstractTasksModel.IsClosable,
+                Boolean(model.IsClosable), Number(model.ChildCount))
+        readonly property bool taskIsActive:
+            runningTask && Boolean(model.IsActive)
+        readonly property bool taskNeedsAttention:
+            runningTask && Boolean(model.IsDemandingAttention)
+        readonly property var appGroup:
+            root.appGroupForTask(index, launcherTarget, taskAppId)
+        readonly property bool appGroupMember: Boolean(appGroup)
+        readonly property bool appGroupLeader: appGroupMember
+            && root.isAppGroupLeaderTask(index, appGroup.id)
+        readonly property bool hiddenAppGroupMember:
+            appGroupMember && !appGroupLeader
+        readonly property var appGroupPreviewItems: {
+            void root.taskLayoutRevision;
+            return appGroupLeader
+                ? root.groupPreviewItems(appGroup) : [];
+        }
+
+        suppressTooltip: root.openMenuCount > 0 || root.folderPopupOpenPending || folderPopup.visible
+            || (appGroupLeader && (appGroupPopup.visible || root.appGroupPopupOpenPending)
+                && root.activeAppGroupId === appGroup.id)
+        readonly property bool finderTask: root.isFinderLauncher(launcherTarget, taskAppId)
+        appName: appGroupLeader ? appGroup.name : finderTask ? i18n("Finder") : originalAppName
+        appIcon: /^applications:com\.spotify\.Client\.desktop$/i.test(String(launcherTarget))
+            ? "gnome-music" : originalAppIcon
+        calendarDate: /^applications:org\.gnome\.Calendar\.desktop$/i.test(String(launcherTarget))
+            ? root.calendarDate : new Date(NaN)
+        baseSize: root.baseIconSize
+        iconRasterSize: Math.ceil(root.maximumIconSize)
+        targetScale: displayScale
+        scaleResponse: root.magnificationSpring
+        scaleDamping: root.magnificationDamping
+        crossIconExtent: displayCrossExtent
+        isVertical: root.isVertical
+        location: root.dockLocation
+        screenEdgeMargin: root.panelEdgeMargin
+        fullscreenContext: root.fullscreenWindowPresent
+        runningDotColor: root.useThemeBackground ? Kirigami.Theme.textColor
+            : baseSurface.borderReference
+        isRunning: appGroupLeader
+            ? root.groupHasRuntimeState(appGroup, "running")
+            : runningTask
+        showRunningIndicator: finderTask || isRunning
+        indicatorEdgeOffset: Math.min(6, root.crossMargin)
+        isActive: appGroupLeader
+            ? root.groupHasRuntimeState(appGroup, "active")
+            : taskIsActive
+        isStarting: Boolean(model.IsStartup)
+        needsAttention: appGroupLeader
+            ? root.groupHasRuntimeState(appGroup, "attention") : taskNeedsAttention
+        launchAnimation: root.launchAnimation
+        clickBounceHeight: root.clickBounceHeight
+        launchBounceHeight: root.launchBounceHeight
+        isAppGroup: appGroupLeader
+        groupPreviewItems: appGroupPreviewItems
+        dragEnabled: !appGroupMember && !finderTask
+        enabled: !hiddenAppGroupMember
+        opacity: hiddenAppGroupMember ? 0 : 1
+        dropTarget: root.groupDropTargetIndex === index
+        removeHintVisible: isDragging && root.dragWillUnpin
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 160
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        readonly property var progressInfo: root.showProgressIndicators
+            ? (appGroupLeader
+                ? root.groupProgress(appGroup)
+                : progressController.getAppProgress(
+                    model.AppId || "",
+                    model.LauncherUrlWithoutIcon || model.LauncherUrl || ""))
+            : ({
+                visible: false,
+                progress: 0.0,
+                indeterminate: false,
+                completing: false
+            })
+
+        progressVisible: Boolean(progressInfo.visible)
+        progressValue: Number(progressInfo.progress)
+        progressIndeterminate: Boolean(progressInfo.indeterminate)
+        progressCompleting: Boolean(progressInfo.completing)
+
+        // On the group's own icon the badge is the sum over its members, so a
+        // message in a closed folder is visible without opening it. Members
+        // hidden inside a collapsed group show nothing of their own.
+        badgeCount: {
+            if (!root.showNotificationBadges || hiddenAppGroupMember) {
+                return 0;
+            }
+            void progressController.unityCountState;
+            void progressController.notificationCounts;
+            return appGroupLeader
+                ? root.groupBadgeCount(appGroup)
+                : progressController.getAppBadgeCount(
+                    model.AppId || "",
+                    model.LauncherUrlWithoutIcon || model.LauncherUrl || "");
+        }
+
+        // The application in front has no unread messages.
+        readonly property bool badgeAppActive: taskIsActive
+        onBadgeAppActiveChanged: progressController.setAppActive(
+            model.AppId || "",
+            model.LauncherUrlWithoutIcon || model.LauncherUrl || "",
+            badgeAppActive)
+
+        readonly property var recentShareInfo: {
+            // Establish the property dependency explicitly. The native lookup
+            // function itself cannot make a QML binding observe its data.
+            if (root.recentKdeConnectShares === undefined
+                    || taskDelegate.appGroupMember
+                    || !root.showKdeConnectRecentShares
+                    || !kdeConnectMonitor.active) {
+                return null;
+            }
+            return kdeConnectMonitor.getLatestShareForApp(
+                model.AppId || "",
+                model.LauncherUrlWithoutIcon || model.LauncherUrl || "");
+        }
+
+        hasRecentShare: Boolean(recentShareInfo && recentShareInfo.url)
+        recentShareDevice: recentShareInfo ? String(recentShareInfo.deviceName || "") : ""
+        recentShareUrl: recentShareInfo ? String(recentShareInfo.url || "") : ""
+        recentSharePreview: recentShareInfo ? String(recentShareInfo.preview || "") : ""
+        onRecentShareClicked: {
+            if (recentShareInfo && recentShareInfo.url) {
+                kdeConnectMonitor.openShareUrl(recentShareInfo.url);
+            }
+        }
+
+        Behavior on x {
+            enabled: (root.taskDragActive || root.launcherDropSlot >= 0 || root.reorderAnimationActive)
+                && !taskDelegate.isDragging
+            NumberAnimation {
+                duration: 125
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        Behavior on y {
+            enabled: (root.taskDragActive || root.launcherDropSlot >= 0 || root.reorderAnimationActive)
+                && !taskDelegate.isDragging
+            NumberAnimation {
+                duration: 125
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        property bool previewCountedAsOpen: false
+
+        anyPreviewOpen: root.openPreviewCount > 0
+        previewAvailable: false
+
+        function publishGeometry() {
+            geometryPublishTimer.stop();
+            var owningWindow = taskDelegate.Window.window;
+            if (runningTask && owningWindow && owningWindow.visible && !(inOverlay && root.overlayClosing)) {
+                root.publishDelegateGeometry(index, taskDelegate, owningWindow);
+            }
+        }
+
+        function scheduleGeometryPublish() {
+            if (runningTask && !(inOverlay && root.overlayClosing) && !geometryPublishTimer.running) {
+                geometryPublishTimer.start();
+            }
+        }
+
+        Timer {
+            id: geometryPublishTimer
+            // Keep the minimize target fresh without publishing on every frame.
+            interval: 90
+            onTriggered: taskDelegate.publishGeometry()
+        }
+
+        onXChanged: scheduleGeometryPublish()
+        onYChanged: scheduleGeometryPublish()
+        onWidthChanged: scheduleGeometryPublish()
+        onHeightChanged: scheduleGeometryPublish()
+        onDisplayScaleChanged: scheduleGeometryPublish()
+        onRunningTaskChanged: {
+            scheduleGeometryPublish();
+        }
+        onChildCountChanged: scheduleGeometryPublish()
+        onStartupLiftChanged: {
+            if (launchIdentity && inOverlay === root.overlayVisible && (isStarting || !runningTask))
+                root.rememberLaunchLift(launchIdentity, startupLift);
+        }
+        Component.onCompleted: {
+            if (runningTask && !isStarting && launchIdentity && inOverlay === root.overlayVisible)
+                landAfterLaunch(root.takeLaunchLift(launchIdentity));
+            scheduleGeometryPublish();
+            root.scheduleTaskLayoutRefresh();
+        }
+        Component.onDestruction: {
+            if (previewCountedAsOpen) {
+                previewCountedAsOpen = false;
+                root.previewClosed();
+            }
+        }
+
+        Connections {
+            target: taskDelegate.Window.window
+
+            function onVisibleChanged() {
+                Qt.callLater(taskDelegate.publishGeometry);
+            }
+
+            function onXChanged() {
+                taskDelegate.scheduleGeometryPublish();
+            }
+
+            function onYChanged() {
+                taskDelegate.scheduleGeometryPublish();
+            }
+
+            function onScreenChanged() {
+                taskDelegate.scheduleGeometryPublish();
+            }
+        }
+
+        Connections {
+            target: root
+
+            function onDockRevealProgressChanged() {
+                taskDelegate.scheduleGeometryPublish();
+            }
+        }
+
+        onClicked: {
+            if (appGroupLeader) {
+                var popupParent = taskDelegate;
+                if (!inOverlay) {
+                    var overlayGroup = overlayRepeater.itemAt(index);
+                    if (overlayGroup) {
+                        popupParent = overlayGroup;
+                    }
+                }
+                root.toggleAppGroupPopup(appGroup.id, popupParent);
+            } else {
+                root.openTask(index, launcherOnly);
+            }
+        }
+
+        onNewInstanceRequested: {
+            if (!appGroupMember) {
+                root.launchNewInstance(index);
+            }
+        }
+
+        // App-Gruppe beim Überfahren aufklappen, sobald eine Anwendung aus der
+        // Gruppe läuft. Der Zeiger muss kurz stehenbleiben, damit die Gruppe
+        // beim bloßen Entlangfahren am Dock nicht aufspringt.
+        onIconHoveredChanged: {
+            if (!taskDelegate.appGroupLeader || !taskDelegate.inOverlay) {
+                return;
+            }
+            if (taskDelegate.iconHovered) {
+                appGroupAutoOpenTimer.restart();
+            } else {
+                appGroupAutoOpenTimer.stop();
+            }
+            root.noteAppGroupItemHover(taskDelegate.appGroup.id,
+                taskDelegate.iconHovered);
+        }
+
+        Timer {
+            id: appGroupAutoOpenTimer
+
+            interval: 500
+            repeat: false
+            onTriggered: {
+                if (!taskDelegate.iconHovered || taskDelegate.isDragging
+                        || root.taskDragActive || root.openMenuCount > 0
+                        || !root.autoOpenAppGroupWithRunningApp
+                        || !taskDelegate.appGroupLeader
+                        || !root.appGroupHasRunningMember(
+                            taskDelegate.appGroup)) {
+                    return;
+                }
+                // Das Titel-Tooltip säße sonst zusätzlich über dem Symbol.
+                taskDelegate.setPreviewOpen(false);
+                root.autoOpenAppGroupPopup(taskDelegate.appGroup.id,
+                    taskDelegate);
+            }
+        }
+
+        onContextMenuRequested: {
+            if (appGroupLeader) {
+                appGroupMenu.openAtIcon(taskDelegate);
+            } else {
+                taskMenu.showFor(taskDelegate);
+            }
+        }
+        onDragStarted: (sx, sy) => root.handleTaskDragStarted(taskDelegate, sx, sy)
+        onDragMoved: (sx, sy, mods) => root.handleTaskDragMoved(taskDelegate, sx, sy, mods)
+        onDragEnded: root.handleTaskDragEnded()
+        onWindowActivated: (modelIdx) => {
+            if (modelIdx && modelIdx.valid) {
+                tasksModel.requestActivate(modelIdx);
+            }
+        }
+        onWindowClosed: (modelIdx) => {
+            if (modelIdx && modelIdx.valid) {
+                tasksModel.requestClose(modelIdx);
+            }
+        }
+        onPreviewVisibilityChanged: (visible) => {
+            if (visible && !previewCountedAsOpen) {
+                previewCountedAsOpen = true;
+                root.previewOpened();
+            } else if (!visible && previewCountedAsOpen) {
+                previewCountedAsOpen = false;
+                root.previewClosed();
+            }
+        }
+
+        TrackedMenu {
+            id: appGroupMenu
+
+            DockMenuItem {
+                text: i18n("Open Group")
+                icon.name: "folder-open"
+                onTriggered: root.toggleAppGroupPopup(
+                    taskDelegate.appGroup.id, taskDelegate)
+            }
+
+            DockMenuItem {
+                text: i18n("Add Apps to This Group…")
+                icon.name: "list-add"
+                visible: root.addAppsAvailable
+                onTriggered: root.openAddApps(taskDelegate.appGroup.id)
+            }
+
+            DockMenuItem {
+                text: i18n("Ungroup")
+                icon.name: "edit-delete"
+                onTriggered: root.ungroupAppGroup(
+                    taskDelegate.appGroup.id)
+            }
+        }
+    }
+
+    component DesktopSwitcher: Item {
+        id: desktopSwitcher
+
+        readonly property real crossExtent: root.baseIconSize
+
+        width: root.isVertical
+            ? crossExtent : root.desktopSwitcherMainExtent
+        height: root.isVertical
+            ? root.desktopSwitcherMainExtent : crossExtent
+
+        Repeater {
+            model: root.desktopCount
+
+            delegate: Item {
+                id: desktopButton
+
+                required property int index
+
+                readonly property bool active:
+                    root.isDesktopActive(index)
+                readonly property string desktopName:
+                    root.desktopNameAt(index)
+                readonly property string label:
+                    root.desktopLabelAt(index)
+                readonly property real mainExtent:
+                    root.desktopButtonMainExtent(index)
+                readonly property real compactCrossExtent:
+                    root.desktopSwitcherLabelMode === 0
+                        ? Math.min(desktopSwitcher.crossExtent, 30)
+                        : desktopSwitcher.crossExtent
+
+                x: root.isVertical ? 0
+                    : root.desktopButtonMainStart(index)
+                y: root.isVertical
+                    ? root.desktopButtonMainStart(index) : 0
+                width: root.isVertical
+                    ? desktopSwitcher.crossExtent : mainExtent
+                height: root.isVertical
+                    ? mainExtent : desktopSwitcher.crossExtent
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
+                Accessible.name: desktopName
+                Accessible.description: active
+                    ? i18n("Current desktop") : i18n("Switch desktop")
+                Accessible.onPressAction: root.activateDesktop(index)
+
+                Rectangle {
+                    id: desktopButtonSurface
+
+                    x: root.isVertical
+                        ? (parent.width - width) / 2 : 0
+                    y: root.isVertical
+                        ? 0 : (parent.height - height) / 2
+                    width: root.isVertical
+                        ? desktopButton.compactCrossExtent : parent.width
+                    height: root.isVertical
+                        ? parent.height : desktopButton.compactCrossExtent
+                    radius: Math.min(9, Math.min(width, height) / 2)
+                    color: {
+                        var reference = desktopButton.active
+                            ? Kirigami.Theme.highlightColor
+                            : Kirigami.Theme.alternateBackgroundColor;
+                        var alpha = desktopButton.active ? 0.9
+                            : (desktopButtonHover.hovered ? 0.72 : 0.48);
+                        return Qt.rgba(reference.r, reference.g,
+                            reference.b, alpha);
+                    }
+                    border.width: desktopButton.active ? 1 : 0
+                    border.color: Kirigami.Theme.highlightedTextColor
+
+                    Behavior on color {
+                        ColorAnimation { duration: 120 }
+                    }
+
+                    QQC2.Label {
+                        readonly property bool rotatedDesktopName:
+                            root.isVertical
+                                && root.desktopSwitcherLabelMode === 1
+
+                        anchors.centerIn: parent
+                        width: rotatedDesktopName
+                            ? Math.max(0, parent.height - 14)
+                            : Math.max(0, parent.width - 14)
+                        height: rotatedDesktopName
+                            ? parent.width : parent.height
+                        rotation: rotatedDesktopName
+                            ? (root.dockLocation
+                                === PlasmaCore.Types.LeftEdge ? -90 : 90)
+                            : 0
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        text: desktopButton.label
+                        color: desktopButton.active
+                            ? Kirigami.Theme.highlightedTextColor
+                            : Kirigami.Theme.textColor
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                }
+
+                HoverHandler {
+                    id: desktopButtonHover
+                    cursorShape: Qt.PointingHandCursor
+                }
+
+                TapHandler {
+                    onTapped: root.activateDesktop(desktopButton.index)
+                }
+
+                Keys.onReturnPressed:
+                    root.activateDesktop(desktopButton.index)
+                Keys.onEnterPressed:
+                    root.activateDesktop(desktopButton.index)
+                Keys.onSpacePressed:
+                    root.activateDesktop(desktopButton.index)
+
+                QQC2.ToolTip.visible: desktopButtonHover.hovered
+                QQC2.ToolTip.text: desktopButton.desktopName
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            }
+        }
+
+        Item {
+            id: addDesktopButton
+
+            visible: root.desktopAddButtonVisible
+            x: root.isVertical ? 0
+                : root.desktopButtonMainStart(root.desktopCount)
+            y: root.isVertical
+                ? root.desktopButtonMainStart(root.desktopCount) : 0
+            width: root.isVertical
+                ? desktopSwitcher.crossExtent
+                : root.desktopAddButtonMainExtent
+            height: root.isVertical
+                ? root.desktopAddButtonMainExtent
+                : desktopSwitcher.crossExtent
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Button
+            Accessible.name: i18n("Add desktop")
+            Accessible.onPressAction: root.createDesktop()
+
+            Rectangle {
+                x: root.isVertical ? (parent.width - width) / 2 : 0
+                y: root.isVertical ? 0 : (parent.height - height) / 2
+                width: root.isVertical
+                    ? Math.min(desktopSwitcher.crossExtent, 30)
+                    : parent.width
+                height: root.isVertical
+                    ? parent.height
+                    : Math.min(desktopSwitcher.crossExtent, 30)
+                radius: Math.min(9, Math.min(width, height) / 2)
+                color: {
+                    var reference = Kirigami.Theme.alternateBackgroundColor;
+                    var alpha = addDesktopHover.hovered ? 0.72 : 0.48;
+                    return Qt.rgba(reference.r, reference.g,
+                        reference.b, alpha);
+                }
+
+                Behavior on color {
+                    ColorAnimation { duration: 120 }
+                }
+
+                QQC2.Label {
+                    anchors.fill: parent
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    text: "+"
+                    color: Kirigami.Theme.textColor
+                    font.pixelSize: 20
+                    font.weight: Font.Medium
+                }
+            }
+
+            HoverHandler {
+                id: addDesktopHover
+                cursorShape: Qt.PointingHandCursor
+            }
+
+            TapHandler {
+                onTapped: root.createDesktop()
+            }
+
+            Keys.onReturnPressed: root.createDesktop()
+            Keys.onEnterPressed: root.createDesktop()
+            Keys.onSpacePressed: root.createDesktop()
+
+            QQC2.ToolTip.visible: addDesktopHover.hovered
+            QQC2.ToolTip.text: i18n("Add desktop")
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+    }
+
+    // Drop positions are boundaries between visible application icons. Keep the
+    // original launcher URL (including preferred:// aliases and activity tags).
+    function pinAtDropSlot(id, slot) {
+        if (!id || !id.endsWith(".desktop") || /[/:?#\\\x00-\x1f]/.test(id) || slot < 0) return false;
+        const url = "applications:" + id;
+        const pins = Array.from(tasksModel.launcherList);
+        const source = tasksModel.launcherPosition(url);
+        let before = pins.length;
+        for (let visual = slot; visual < taskVisualCount; ++visual) {
+            const row = stableModelIndexForVisualIndex(visual);
+            const position = tasksModel.launcherPosition(launcherUrlAtTaskRow(row));
+            if (position >= 0) { before = position; break; }
+        }
+        const finderPin = pins.findIndex(pin => root.isFinderLauncher(String(pin), ""));
+        if (root.isFinderLauncher(url, "")) return false;
+        before = Math.max(before, finderPin + 1);
+        const next = pins.slice();
+        const value = source >= 0 ? next.splice(source, 1)[0] : url;
+        const at = before - (source >= 0 && source < before ? 1 : 0);
+        next.splice(at, 0, value);
+        if (!sameStringList(next, pins)) tasksModel.launcherList = next;
+        // Updating the pin list persists it, but the running tasks proxy keeps
+        // its own manual row order. Resolve fresh row indices after insertion.
+        Qt.callLater(function() {
+            const current = Array.from(tasksModel.launcherList);
+            const position = current.indexOf(value);
+            if (position < 0) return;
+            const following = position + 1 < current.length;
+            const neighbor = following ? position + 1 : position - 1;
+            if (neighbor < 0) return;
+            const row = root.rowForPinnedPosition(position);
+            const anchor = root.rowForPinnedPosition(neighbor);
+            if (row < 0 || anchor < 0) return;
+            root.moveTaskTo(row, following ? anchor - (row < anchor ? 1 : 0)
+                                            : anchor + (row > anchor ? 1 : 0));
+        });
+        return true;
+    }
+
+    function rowForPinnedPosition(position) {
+        for (let row = 0; row < taskCount; ++row) {
+            if (tasksModel.launcherPosition(launcherUrlAtTaskRow(row)) === position) return row;
+        }
+        return -1;
+    }
+
+    component LauncherDropTarget: DropArea {
+        id: receiver
+        property bool overlay: false
+        property bool sensor: false
+        readonly property int first: root.taskDockStartIndex
+        readonly property int count: root.taskVisualCount
+        function center(visual) {
+            return overlay ? overlayContent.centerForVisualIndex(first + visual)
+                : root.baseCenterForIndex(first + visual) + (sensor ? edgeWindow.restingStart : 0);
+        }
+        readonly property real start: count ? Math.max(0, center(0)
+            - root.baseIconSize / 2 - root.mainMargin
+            - (root.launcherDropSlot === 0 ? root.launcherGap : 0)) : 0
+        readonly property real end: count ? center(count - 1)
+            + (overlay ? overlayContent.itemGeometry.extents[first + count - 1] : root.baseIconSize) / 2
+            + root.utilitySectionGap / 2
+            + (root.launcherDropSlot === count ? root.launcherGap : 0) : root.baseIconSize
+        readonly property real cross: overlay ? (root.isVertical ? overlayBackgroundSurface.x : overlayBackgroundSurface.y) : 0
+        readonly property real thickness: overlay ? root.baseSurfaceCrossLength : (root.isVertical ? parent.width : parent.height)
+        x: root.isVertical ? cross : start
+        y: root.isVertical ? start : cross
+        width: root.isVertical ? thickness : Math.max(1, end - start)
+        height: root.isVertical ? Math.max(1, end - start) : thickness
+        z: 20
+        keys: ["application/x-tahoe-app-id"]
+        function slotAt(event) {
+            const pos = start + (root.isVertical ? event.y : event.x);
+            for (let i = 0; i < count; ++i) if (pos < center(i)) return i;
+            return count;
+        }
+        function update(event) {
+            root.revealDock();
+            if (!sensor) root.launcherDropSlot = slotAt(event);
+            event.accept(Qt.CopyAction);
+        }
+        function clear() {
+            if (!sensor) root.launcherDropSlot = -1;
+            root.scheduleDockHide();
+        }
+        onEntered: drag => update(drag)
+        onPositionChanged: drag => update(drag)
+        onExited: clear()
+        onDropped: drop => {
+            const id = drop.getDataAsString("application/x-tahoe-app-id");
+            const slot = slotAt(drop);
+            clear();
+            if (root.pinAtDropSlot(id, slot)) drop.accept(Qt.CopyAction);
+        }
+    }
+
+    component FolderDropTarget: DropArea {
+        id: folderDropTarget
+
+        property var excludedItems: []
+        property bool dragContainsFolder: false
+
+        function overExcludedItem(x, y) {
+            for (var index = 0; index < excludedItems.length; ++index) {
+                var item = excludedItems[index];
+                if (!item || !item.visible) {
+                    continue;
+                }
+                var topLeft = item.mapToItem(folderDropTarget, 0, 0);
+                if (x >= topLeft.x && x <= topLeft.x + item.width
+                        && y >= topLeft.y && y <= topLeft.y + item.height) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        onEntered: (drag) => {
+            dragContainsFolder = root.droppedUrlsContainFolder(drag.urls);
+            var accepted = !overExcludedItem(drag.x, drag.y)
+                && dragContainsFolder;
+            drag.accepted = accepted;
+            root.folderDropActive = accepted;
+            if (accepted) {
+                root.revealDock();
+                root.overlayOpen = true;
+                dockHideTimer.stop();
+            }
+        }
+        onPositionChanged: (drag) => {
+            var accepted = !overExcludedItem(drag.x, drag.y)
+                && dragContainsFolder;
+            drag.accepted = accepted;
+            root.folderDropActive = accepted;
+            if (accepted) {
+                root.revealDock();
+                dockHideTimer.stop();
+            }
+        }
+        onExited: {
+            dragContainsFolder = false;
+            root.folderDropActive = false;
+            root.scheduleOverlayClose();
+            root.scheduleDockHide();
+        }
+        onDropped: (drop) => {
+            var accepted = !overExcludedItem(drop.x, drop.y)
+                && root.addDroppedFolders(drop.urls);
+            root.folderDropActive = false;
+            dragContainsFolder = false;
+            if (accepted) {
+                drop.acceptProposedAction();
+            } else {
+                drop.accepted = false;
+            }
+        }
+    }
+
+    component AuxiliaryDelegate: DockItem {
+        required property int dockIndex
+        property real displayScale: 1.0
+        property real displayCrossExtent: root.baseIconSize
+        property bool previewCountedAsOpen: false
+
+        inOverlay: false
+        baseSize: root.baseIconSize
+        iconRasterSize: Math.ceil(root.maximumIconSize)
+        targetScale: displayScale
+        scaleResponse: root.magnificationSpring
+        scaleDamping: root.magnificationDamping
+        crossIconExtent: displayCrossExtent
+        isVertical: root.isVertical
+        location: root.dockLocation
+        screenEdgeMargin: root.panelEdgeMargin
+        fullscreenContext: root.fullscreenWindowPresent
+        launchAnimation: root.launchAnimation
+        clickBounceHeight: root.clickBounceHeight
+        launchBounceHeight: root.launchBounceHeight
+        dragEnabled: false
+        anyPreviewOpen: root.openPreviewCount > 0
+
+        onPreviewVisibilityChanged: (visible) => {
+            if (visible && !previewCountedAsOpen) {
+                previewCountedAsOpen = true;
+                root.previewOpened();
+            } else if (!visible && previewCountedAsOpen) {
+                previewCountedAsOpen = false;
+                root.previewClosed();
+            }
+        }
+
+        // Gegenstueck zur Erhoehung oben: Ordner- und Wechseldatentraeger-
+        // Delegates werden zur Laufzeit zerstoert (Ordner entfernt, Stick
+        // abgezogen). Ohne diesen Abzug bliebe openPreviewCount dauerhaft
+        // stehen und das Dock wuerde sich nie wieder automatisch verbergen.
+        Component.onDestruction: {
+            if (previewCountedAsOpen) {
+                previewCountedAsOpen = false;
+                root.previewClosed();
+            }
+        }
+    }
+
+    component StackHeading: DockMenuItem {
+        enabled: false
+        font.pixelSize: 11
+        height: visible ? implicitHeight : 0
+    }
+
+    component StackChoice: DockMenuItem {
+        required property var owner
+        required property string setting
+        required property var value
+        height: visible ? implicitHeight : 0
+        visible: owner.isFolder
+        checkable: true
+        checked: owner.folderSettings[setting] === value
+        QQC2.ButtonGroup.group: setting === "sortMode" ? owner.sortChoiceGroup
+            : setting === "displayStack" ? owner.displayChoiceGroup : owner.viewChoiceGroup
+        onTriggered: root.updateStackSetting(owner.folderUrl, setting, value)
+    }
+
+    component StackSeparator: QQC2.MenuSeparator {
+        height: visible ? implicitHeight : 0
+    }
+
+    component UtilityDelegate: AuxiliaryDelegate {
+        id: utilityDelegate
+
+        required property string utilityType
+        property int folderIndex: -1
+        property url folderUrl: ""
+
+        readonly property bool isFolder: utilityType === "folder"
+        readonly property bool isTrash: utilityType === "trash"
+        readonly property var folderSettings: isFolder ? root.stackSettingsFor(folderUrl) : ({})
+        folderStackIcons: stackPreview.item?.icons ?? []
+
+        Loader {
+            id: stackPreview
+
+            active: utilityDelegate.isFolder && utilityDelegate.folderSettings.displayStack
+                && utilityDelegate.inOverlay === root.overlayVisible
+            sourceComponent: Folder.FolderModel {
+                id: previewModel
+
+                url: String(utilityDelegate.folderUrl)
+                sortMode: utilityDelegate.folderSettings.sortMode
+                sortDesc: utilityDelegate.folderSettings.sortDesc
+                showHiddenFiles: utilityDelegate.folderSettings.showHidden
+                sortDirsFirst: false
+                previews: false
+                property var icons: []
+
+                function refreshIcons() {
+                    const next = [];
+                    for (let row = 0; row < Math.min(3, rowCount()); ++row)
+                        next.push(data(index(row, 0), Qt.DecorationRole));
+                    icons = next;
+                }
+
+                onListingCompleted: Qt.callLater(refreshIcons)
+                onRowsInserted: Qt.callLater(refreshIcons)
+                onRowsRemoved: Qt.callLater(refreshIcons)
+                onDataChanged: Qt.callLater(refreshIcons)
+                onLayoutChanged: Qt.callLater(refreshIcons)
+                onModelReset: Qt.callLater(refreshIcons)
+                Component.onCompleted: Qt.callLater(refreshIcons)
+            }
+        }
+
+        readonly property var folderProgressInfo: (root.showProgressIndicators && isFolder)
+            ? progressController.getFolderProgress(folderUrl)
+            : ({
+                visible: false,
+                progress: 0.0,
+                indeterminate: false,
+                completing: false
+            })
+
+        readonly property var recentFolderShareInfo: {
+            if (root.recentKdeConnectShares === undefined
+                    || !root.showKdeConnectRecentShares
+                    || !kdeConnectMonitor.active
+                    || !utilityDelegate.isFolder) {
+                return null;
+            }
+            return kdeConnectMonitor.getLatestShareForFolder(
+                utilityDelegate.folderUrl);
+        }
+
+        progressVisible: Boolean(folderProgressInfo.visible)
+        progressValue: Number(folderProgressInfo.progress)
+        progressIndeterminate: Boolean(folderProgressInfo.indeterminate)
+        progressCompleting: Boolean(folderProgressInfo.completing)
+        hasRecentShare: Boolean(recentFolderShareInfo
+            && recentFolderShareInfo.url)
+        recentShareDevice: recentFolderShareInfo
+            ? String(recentFolderShareInfo.deviceName || "") : ""
+        recentShareUrl: recentFolderShareInfo
+            ? String(recentFolderShareInfo.url || "") : ""
+        recentSharePreview: recentFolderShareInfo
+            ? String(recentFolderShareInfo.preview || "") : ""
+        onRecentShareClicked: {
+            if (recentFolderShareInfo && recentFolderShareInfo.url) {
+                kdeConnectMonitor.openShareUrl(recentFolderShareInfo.url);
+            }
+        }
+
+        suppressTooltip: root.openMenuCount > 0 || root.folderPopupOpenPending || folderPopup.visible
+        appName: isFolder
+            ? root.folderName(folderUrl)
+            : (isTrash ? i18n("Trash") : "")
+        appIcon: {
+            if (isFolder) {
+                return root.folderIconName(folderUrl);
+            }
+            if (!isTrash) {
+                return "application-x-executable";
+            }
+            if (root.isVolumeDragOverTrash) {
+                return "media-eject";
+            }
+            return root.trashItemCount > 0 ? "user-trash-full" : "user-trash";
+        }
+        onClicked: {
+            if (isFolder) {
+                var popupParent = utilityDelegate;
+                if (!inOverlay) {
+                    var overlayFolder = folderOverlayRepeater.itemAt(folderIndex);
+                    if (overlayFolder) {
+                        popupParent = overlayFolder;
+                    }
+                }
+                root.toggleFolderPopup(folderUrl, popupParent);
+            } else if (isTrash) {
+                triggerBounce();
+                root.openTrashExternally();
+            }
+        }
+        acceptsCommandClick: isFolder
+        onCommandClicked: {
+            root.closeFolderPopup();
+            root.openFolderExternally(folderUrl);
+        }
+        onContextMenuRequested: utilityMenu.openAtIcon(utilityDelegate)
+
+        DropArea {
+            anchors.fill: parent
+            enabled: utilityDelegate.isFolder && folderModel.dragging
+                && root.comparableFolderUrl(folderModel.resolvedUrl)
+                    === root.comparableFolderUrl(utilityDelegate.folderUrl)
+            onDropped: drop => folderPopup.acceptReturnedFile(drop)
+        }
+
+        // Ordner beim Überfahren aufklappen, sobald ein laufendes Fenster eine
+        // Datei aus genau diesem Ordner nennt. Die Abfrage kostet ein
+        // Verzeichnislisting und läuft deshalb erst, wenn der Zeiger eine
+        // Weile stehengeblieben ist — nicht bei jeder Mausbewegung.
+        onIconHoveredChanged: {
+            if (!utilityDelegate.isFolder || !utilityDelegate.inOverlay) {
+                return;
+            }
+            if (utilityDelegate.iconHovered) {
+                folderAutoOpenTimer.restart();
+            } else {
+                folderAutoOpenTimer.stop();
+            }
+            root.noteFolderItemHover(utilityDelegate.folderUrl,
+                utilityDelegate.iconHovered);
+        }
+
+        Timer {
+            id: folderAutoOpenTimer
+
+            interval: 500
+            repeat: false
+            onTriggered: {
+                if (!utilityDelegate.iconHovered || utilityDelegate.isDragging
+                        || root.taskDragActive || root.openMenuCount > 0
+                        || !root.folderHasOpenDocument(
+                            utilityDelegate.folderUrl)) {
+                    return;
+                }
+                // Das Titel-Tooltip säße sonst zusätzlich über dem Symbol.
+                utilityDelegate.setPreviewOpen(false);
+                root.autoOpenFolderPopup(utilityDelegate.folderUrl,
+                    utilityDelegate);
+            }
+        }
+
+        DropArea {
+            anchors.fill: parent
+            enabled: utilityDelegate.isTrash
+
+            onEntered: (drag) => {
+                if (drag.keys && drag.keys.indexOf("org.kde.plasma.macosdock.removable-volume") !== -1) {
+                    root.isVolumeDragOverTrash = true;
+                }
+                utilityDelegate.dropTarget = true;
+            }
+            onExited: {
+                root.isVolumeDragOverTrash = false;
+                utilityDelegate.dropTarget = false;
+            }
+            onDropped: (drop) => {
+                root.isVolumeDragOverTrash = false;
+                utilityDelegate.dropTarget = false;
+                if (drop.keys && drop.keys.indexOf("org.kde.plasma.macosdock.removable-volume") !== -1) {
+                    var udi = drop.source
+                        ? String(drop.source.objectName || "") : "";
+                    if (udi) {
+                        removableVolumesModel.remove(udi);
+                        drop.acceptProposedAction();
+                    }
+                } else if (utilityDelegate.isTrash) {
+                    trashModel.drop(utilityDelegate, drop, -1, false);
+                }
+            }
+        }
+
+        QQC2.ButtonGroup { id: sortChoices }
+        QQC2.ButtonGroup { id: displayChoices }
+        QQC2.ButtonGroup { id: viewChoices }
+        readonly property alias sortChoiceGroup: sortChoices
+        readonly property alias displayChoiceGroup: displayChoices
+        readonly property alias viewChoiceGroup: viewChoices
+
+        TrackedMenu {
+            id: utilityMenu
+
+            StackHeading { visible: utilityDelegate.isFolder; text: i18n("Sort by") }
+            StackChoice { owner: utilityDelegate; text: i18n("Name"); setting: "sortMode"; value: 0 }
+            StackChoice { owner: utilityDelegate; text: i18n("Date Modified"); setting: "sortMode"; value: 2 }
+            StackChoice { owner: utilityDelegate; text: i18n("Kind"); setting: "sortMode"; value: 6 }
+            StackSeparator { visible: utilityDelegate.isFolder }
+            StackHeading { visible: utilityDelegate.isFolder; text: i18n("Display as") }
+            StackChoice { owner: utilityDelegate; text: i18n("Folder"); setting: "displayStack"; value: false }
+            StackChoice { owner: utilityDelegate; text: i18n("Stack"); setting: "displayStack"; value: true }
+            StackSeparator { visible: utilityDelegate.isFolder }
+            StackHeading { visible: utilityDelegate.isFolder; text: i18n("View content as") }
+            StackChoice { owner: utilityDelegate; text: i18n("Fan"); setting: "viewMode"; value: 2 }
+            StackChoice { owner: utilityDelegate; text: i18n("Grid"); setting: "viewMode"; value: 1 }
+            StackChoice { owner: utilityDelegate; text: i18n("List"); setting: "viewMode"; value: 0 }
+            StackChoice { owner: utilityDelegate; text: i18n("Automatic"); setting: "viewMode"; value: 3 }
+            StackSeparator { visible: utilityDelegate.isFolder }
+
+            DockMenuItem {
+                text: utilityDelegate.isFolder
+                    ? i18n("Open “%1”", utilityDelegate.appName) : i18n("Open Trash")
+                icon.name: utilityDelegate.isFolder
+                    ? "document-open-folder" : "user-trash"
+                onTriggered: {
+                    if (utilityDelegate.isFolder) {
+                        root.openFolderExternally(utilityDelegate.folderUrl);
+                    } else {
+                        root.openTrashExternally();
+                    }
+                }
+            }
+
+            DockMenuItem {
+                text: utilityDelegate.hasRecentShare
+                    ? i18n("Open again from %1",
+                        utilityDelegate.recentShareDevice)
+                    : ""
+                icon.name: "preferences-kde-connect"
+                visible: utilityDelegate.hasRecentShare
+                    && utilityDelegate.recentShareUrl.length > 0
+                onTriggered: kdeConnectMonitor.openShareUrl(
+                    utilityDelegate.recentShareUrl)
+            }
+
+            DockMenuItem {
+                visible: utilityDelegate.isFolder
+                    && utilityDelegate.folderIndex > 0
+                text: i18n("Remove Folder from Dock")
+                icon.name: "list-remove"
+                onTriggered: root.removeAdditionalFolder(
+                    utilityDelegate.folderUrl)
+            }
+
+            DockMenuItem {
+                visible: utilityDelegate.isTrash
+                text: i18n("Empty Trash")
+                icon.name: "trash-empty"
+                enabled: root.trashItemCount > 0
+                onTriggered: root.emptyTrash()
+            }
+        }
+    }
+
+    component PowerDelegate: AuxiliaryDelegate {
+        id: powerDelegate
+        appName: i18n("Power / Session")
+        appIcon: "system-shutdown"
+
+        onClicked: powerMenu.openAtIcon(powerDelegate)
+        onContextMenuRequested: powerMenu.openAtIcon(powerDelegate)
+
+        TrackedMenu {
+            id: powerMenu
+
+            DockMenuItem {
+                text: i18n("Sleep / Standby")
+                icon.name: "system-suspend"
+                enabled: sessionManagement.canSuspend
+                onTriggered: sessionManagement.suspend()
+            }
+
+            DockMenuItem {
+                text: i18n("Restart…")
+                icon.name: "system-reboot"
+                enabled: sessionManagement.canReboot
+                onTriggered: sessionManagement.requestReboot(
+                    Sessions.SessionManagement.ForcePrompt)
+            }
+
+            DockMenuItem {
+                text: i18n("Shut Down…")
+                icon.name: "system-shutdown"
+                enabled: sessionManagement.canShutdown
+                onTriggered: sessionManagement.requestShutdown(
+                    Sessions.SessionManagement.ForcePrompt)
+            }
+
+            QQC2.MenuSeparator {}
+
+            DockMenuItem {
+                text: i18n("Lock Screen")
+                icon.name: "system-lock-screen"
+                enabled: sessionManagement.canLock
+                onTriggered: sessionManagement.lock()
+            }
+
+            DockMenuItem {
+                text: i18n("Log Out…")
+                icon.name: "system-log-out"
+                enabled: sessionManagement.canLogout
+                onTriggered: sessionManagement.requestLogout(
+                    Sessions.SessionManagement.ForcePrompt)
+            }
+        }
+    }
+
+    component RemovableVolumeDelegate: AuxiliaryDelegate {
+        id: volumeDelegate
+
+        required property string volumeUdi
+        required property string volumeDisplayName
+        required property string volumeIconName
+        required property bool volumeMounted
+        required property bool volumeBusy
+        required property string volumeOperation
+        required property string volumeKind
+        required property bool volumeCanOpen
+        required property bool volumeCanRemove
+        required property string volumeErrorText
+
+        appName: volumeDisplayName
+        appIcon: volumeIconName.length > 0 ? volumeIconName : "drive-removable-media"
+
+        opacity: volumeMounted ? 1.0 : 0.25
+        Behavior on opacity {
+            NumberAnimation { duration: 200; easing.type: Easing.InOutQuad }
+        }
+
+        progressVisible: volumeBusy
+        progressIndeterminate: volumeBusy
+
+        onClicked: {
+            if (volumeBusy) {
+                return;
+            }
+            triggerBounce();
+            // open() handles mount-if-needed internally
+            removableVolumesModel.open(volumeUdi);
+        }
+        onContextMenuRequested: volumeMenu.openAtIcon(volumeDelegate)
+
+        onVolumeErrorTextChanged: {
+            if (volumeErrorText.length > 0) {
+                errorToolTip.show(volumeErrorText, 5000);
+            }
+        }
+
+        QQC2.ToolTip {
+            id: errorToolTip
+            timeout: 5000
+        }
+
+        Item {
+            id: dragProxy
+            objectName: volumeDelegate.volumeUdi
+            width: volumeDelegate.width
+            height: volumeDelegate.height
+            Drag.hotSpot: Qt.point(width / 2, height / 2)
+            Drag.keys: ["org.kde.plasma.macosdock.removable-volume"]
+            Drag.proposedAction: Qt.MoveAction
+            Drag.source: dragProxy
+            Drag.supportedActions: Qt.MoveAction
+        }
+
+        DragHandler {
+            id: volumeDragHandler
+            enabled: volumeDelegate.volumeMounted
+                && volumeDelegate.volumeCanRemove
+                && !volumeDelegate.volumeBusy
+            target: dragProxy
+            onActiveChanged: {
+                if (active) {
+                    dragProxy.Drag.start(Qt.MoveAction);
+                } else {
+                    dragProxy.Drag.drop();
+                    dragProxy.x = 0;
+                    dragProxy.y = 0;
+                }
+            }
+        }
+
+        TrackedMenu {
+            id: volumeMenu
+
+            DockMenuItem {
+                // Ist die Tab-Option aus, oeffnet die Standardaktion im
+                // eingestellten Dateimanager — dann darf hier auch nicht
+                // „In neuem Fenster" stehen, das waere eine Dolphin-Zusage,
+                // die die Standardaktion nicht einloest.
+                text: volumeDelegate.volumeMounted
+                    ? (root.openRemovableVolumesInNewTab
+                        ? i18n("Open in New Tab")
+                        : i18n("Open Volume"))
+                    : (volumeDelegate.volumeOperation === "mounting"
+                        ? i18n("Mounting…")
+                        : i18n("Mount Volume"))
+                icon.name: volumeDelegate.volumeMounted
+                    ? (root.openRemovableVolumesInNewTab
+                        ? "tab-new"
+                        : "document-open-folder")
+                    : "media-mount"
+                enabled: !volumeDelegate.volumeBusy
+                onTriggered: removableVolumesModel.open(volumeDelegate.volumeUdi)
+            }
+
+            DockMenuItem {
+                text: root.openRemovableVolumesInNewTab
+                    ? i18n("Open in New Window")
+                    : i18n("Open in New Tab")
+                icon.name: root.openRemovableVolumesInNewTab
+                    ? "window-new"
+                    : "tab-new"
+                visible: volumeDelegate.volumeMounted
+                enabled: volumeDelegate.volumeMounted && !volumeDelegate.volumeBusy
+                onTriggered: removableVolumesModel.open(volumeDelegate.volumeUdi, !root.openRemovableVolumesInNewTab)
+            }
+
+            DockMenuItem {
+                text: volumeDelegate.volumeOperation === "ejecting"
+                    ? i18n("Ejecting…")
+                    : (volumeDelegate.volumeOperation === "unmounting"
+                        ? i18n("Unmounting…")
+                        : (volumeDelegate.volumeKind === "optical"
+                            ? i18n("Eject Disc")
+                            : i18n("Unmount Volume")))
+                icon.name: "media-eject"
+                enabled: volumeDelegate.volumeMounted
+                    && volumeDelegate.volumeCanRemove
+                    && !volumeDelegate.volumeBusy
+                onTriggered: removableVolumesModel.remove(volumeDelegate.volumeUdi)
+            }
+        }
+    }
+
+    fullRepresentation: Item {
+        id: hostAnchor
+
+        Layout.minimumWidth: 1
+        Layout.minimumHeight: 1
+        Layout.preferredWidth: 1
+        Layout.preferredHeight: 1
+        Layout.maximumWidth: 1
+        Layout.maximumHeight: 1
+        Layout.fillWidth: false
+        Layout.fillHeight: false
+
+        width: 1
+        height: 1
+        implicitWidth: 1
+        implicitHeight: 1
+        visible: false
+
+        Component.onCompleted: root.representationItem = hostAnchor
+        Component.onDestruction: {
+            if (root.representationItem === hostAnchor) {
+                root.representationItem = null;
+            }
+        }
+    }
+
+    FolderPopup {
+        id: folderPopup
+
+        folderModel: folderModel
+        rootFolderUrl: root.activeFolderUrl
+        location: root.dockLocation
+        screenEdgeMargin: root.panelEdgeMargin
+        fullscreenContext: root.fullscreenWindowPresent
+        surfaceOpacity: Math.min(0.94, root.backgroundOpacity + 0.18)
+        useThemeColor: root.useThemeBackground
+        customColor: root.customBackgroundColor
+        requestedRadius: Math.max(16, root.cornerRadius)
+        borderOpacity: root.borderOpacity
+        shadowOpacity: root.shadowOpacity
+        showHighlight: root.showHighlight
+        blurEnabled: root.enableBlur
+        hoverScale: root.folderHoverScale
+        viewMode: root.activeStackSettings.viewMode === 3
+            ? root.automaticStackView : root.activeStackSettings.viewMode
+        onStackSettingRequested: (key, value) => root.updateStackSetting(root.activeFolderUrl, key, value)
+
+        onOpenFolderRequested: (folderUrl) =>
+            Folder.AppLauncher.openUrl(folderUrl)
+
+        onVisibleChanged: {
+            if (visible && !root.folderPopupCountedAsOpen) {
+                root.folderPopupCountedAsOpen = true;
+                root.previewOpened();
+            } else if (!visible && root.folderPopupCountedAsOpen) {
+                root.folderPopupCountedAsOpen = false;
+                root.previewClosed();
+                folderModel.url = String(root.activeFolderUrl);
+            }
+        }
+
+        onHoveredChanged: {
+            if (hovered) {
+                folderPopupCloseTimer.stop();
+            } else {
+                folderPopupCloseTimer.restart();
+            }
+        }
+    }
+
+    Timer {
+        id: folderPopupCloseTimer
+
+        interval: 380
+        repeat: false
+        onTriggered: {
+            if (!folderPopup.visible || folderPopup.hovered) {
+                return;
+            }
+            if (root.folderPopupAutoOpened && !root.autoOpenedFolderHovered) {
+                root.closeFolderPopup();
+            }
+        }
+    }
+
+    AppGroupPopup {
+        id: appGroupPopup
+
+        location: root.dockLocation
+        screenEdgeMargin: root.panelEdgeMargin
+        fullscreenContext: root.fullscreenWindowPresent
+        surfaceOpacity: Math.min(0.94, root.backgroundOpacity + 0.2)
+        useThemeColor: root.useThemeBackground
+        customColor: root.customBackgroundColor
+        requestedRadius: Math.max(17, root.cornerRadius)
+        borderOpacity: root.borderOpacity
+        shadowOpacity: root.shadowOpacity
+        showHighlight: root.showHighlight
+        blurEnabled: root.enableBlur
+        openDuration: root.appGroupPopupDuration
+        openOvershoot: root.appGroupPopupOvershoot
+        viewMode: root.appGroupViewMode
+
+        onMemberActivated: (launcherUrl) => {
+            root.closeAppGroupPopup();
+            root.activateGroupMember(launcherUrl);
+        }
+        onMemberNewInstanceRequested: (launcherUrl) => {
+            root.closeAppGroupPopup();
+            root.launchGroupMemberNewInstance(launcherUrl);
+        }
+        onMemberWindowActivated: (windowIndex) => {
+            root.closeAppGroupPopup();
+            root.activateGroupWindow(windowIndex);
+        }
+        onMemberWindowClosed: (windowIndex) =>
+            root.closeGroupWindow(windowIndex)
+        onMemberRemoved: (launcherUrl) =>
+            root.removeAppFromGroup(groupId, launcherUrl)
+        onGroupNameRequested: (name) =>
+            root.renameAppGroup(groupId, name)
+        onUngroupRequested: root.ungroupAppGroup(groupId)
+
+        onVisibleChanged: {
+            if (visible && !root.appGroupPopupCountedAsOpen) {
+                root.appGroupPopupCountedAsOpen = true;
+                root.previewOpened();
+            } else if (!visible
+                    && root.appGroupPopupCountedAsOpen) {
+                root.appGroupPopupCountedAsOpen = false;
+                root.previewClosed();
+            }
+        }
+
+        onHoveredChanged: {
+            if (hovered) {
+                appGroupPopupCloseTimer.stop();
+            } else {
+                appGroupPopupCloseTimer.restart();
+            }
+        }
+    }
+
+    Timer {
+        id: appGroupPopupCloseTimer
+
+        interval: 480
+        repeat: false
+        onTriggered: {
+            if (!appGroupPopup.visible || appGroupPopup.hovered) {
+                return;
+            }
+            if (root.appGroupPopupAutoOpened) {
+                if (!root.autoOpenedAppGroupHovered) {
+                    root.closeAppGroupPopup();
+                }
+                return;
+            }
+            if (!root.overlayHovered) {
+                appGroupPopup.hidePopup();
+            }
+        }
+    }
+
+    // The compositor closes every layer surface when the last output goes
+    // away (suspend, DPMS off, monitor unplugged). QtWayland answers with
+    // QWindow::close(), which sets visible=false from C++ and leaves the
+    // declarative binding stale, so the dock would never come back. Restore
+    // the bindings once the outputs return.
+    function scheduleLayerWindowRecovery() {
+        layerWindowRecoveryTimer.restart();
+    }
+
+    function recoverLayerWindows() {
+        if (root.dockWindowVisible && !root.overlayVisible
+                && !baseWindow.visible) {
+            baseWindow.visible = true;
+            baseWindow.visible = Qt.binding(function () {
+                return root.dockWindowVisible && !root.overlayVisible;
+            });
+        }
+        if (root.overlayVisible && !overlayWindow.visible) {
+            overlayWindow.visible = true;
+            overlayWindow.visible = Qt.binding(function () {
+                return root.overlayVisible;
+            });
+        }
+        if ((root.dockWindowVisible && !root.overlayVisible
+                    && !baseWindow.visible)
+                || (root.overlayVisible && !overlayWindow.visible)) {
+            // Still refused (no output yet): try again later.
+            layerWindowRecoveryTimer.restart();
+        }
+    }
+
+    Timer {
+        id: layerWindowRecoveryTimer
+
+        interval: 1000
+        repeat: false
+        onTriggered: root.recoverLayerWindows()
+    }
+
+    Window {
+        id: baseWindow
+
+        objectName: "macOSDockBase"
+        title: "macOS Dock"
+        width: root.baseWindowWidth
+        height: root.baseWindowHeight
+        flags: Qt.WindowDoesNotAcceptFocus | Qt.FramelessWindowHint
+        color: "transparent"
+        visible: root.dockWindowVisible && !root.overlayVisible
+
+        LayerShell.Window.scope: "dock"
+        LayerShell.Window.anchors: {
+            if (root.dockLocation === PlasmaCore.Types.TopEdge) {
+                return LayerShell.Window.AnchorTop;
+            }
+            if (root.dockLocation === PlasmaCore.Types.LeftEdge) {
+                return LayerShell.Window.AnchorLeft;
+            }
+            if (root.dockLocation === PlasmaCore.Types.RightEdge) {
+                return LayerShell.Window.AnchorRight;
+            }
+            return LayerShell.Window.AnchorBottom;
+        }
+        LayerShell.Window.margins.left: root.panelEdgeMargin
+        LayerShell.Window.margins.top: root.panelEdgeMargin
+        LayerShell.Window.margins.right: root.panelEdgeMargin
+        LayerShell.Window.margins.bottom: root.panelEdgeMargin
+        LayerShell.Window.exclusionZone: root.dockExclusionZone
+        // Keep the Dock below fullscreen content until deliberately revealed
+        // at the edge. The overlay layer allows that reveal without focus.
+        LayerShell.Window.layer: root.fullscreenWindowPresent
+            ? LayerShell.Window.LayerOverlay : LayerShell.Window.LayerTop
+        LayerShell.Window.keyboardInteractivity:
+            LayerShell.Window.KeyboardInteractivityNone
+        LayerShell.Window.activateOnShow: false
+        LayerShell.Window.wantsToBeOnActiveScreen: true
+
+        onVisibleChanged: {
+            if (!visible) {
+                root.baseHovered = false;
+                root.scheduleLayerWindowRecovery();
+            }
+            root.republishTaskGeometry();
+            geometryRepublishTimer.restart();
+        }
+
+        Item {
+            anchors.fill: parent
+            transform: Translate {
+                x: root.dockSlideX(baseWindow.width)
+                y: root.dockSlideY(baseWindow.height)
+            }
+
+            DockBackground {
+                id: baseSurface
+
+                anchors.fill: parent
+                surfaceOpacity: root.backgroundOpacity
+                useThemeColor: root.useThemeBackground
+                customColor: root.customBackgroundColor
+                requestedRadius: root.cornerRadius
+                borderOpacity: root.borderOpacity
+                shadowOpacity: root.shadowOpacity
+                showHighlight: root.showHighlight
+                highlightStrength: 0.58
+            }
+
+            FolderDropTarget {
+                anchors.fill: parent
+                z: 1
+                excludedItems: [trashBaseItem, powerBaseItem]
+            }
+            LauncherDropTarget { }
+
+            Rectangle {
+                anchors.fill: parent
+                z: 9998
+                visible: root.folderDropActive
+                color: "transparent"
+                radius: root.cornerRadius
+                border.width: 1
+                border.color: Qt.alpha(Kirigami.Theme.textColor, 0.4)
+            }
+
+            HoverHandler {
+                cursorShape: Qt.ArrowCursor
+
+                onPointChanged: {
+                    if (hovered && !root.taskDragActive) {
+                        var coordinate = root.isVertical
+                            ? point.position.y : point.position.x;
+                        root.lastPointerMain = (root.overlayWindowMainLength
+                            - root.baseWindowMainLength) / 2 + coordinate;
+                    }
+                }
+
+                onHoveredChanged: {
+                    root.baseHovered = hovered;
+                    if (hovered) {
+                        root.revealDock();
+                        var coordinate = root.isVertical
+                            ? point.position.y : point.position.x;
+                        root.lastPointerMain = (root.overlayWindowMainLength
+                            - root.baseWindowMainLength) / 2 + coordinate;
+                        overlayCloseTimer.stop();
+                        root.overlayOpen = true;
+                    } else {
+                        root.scheduleOverlayClose();
+                        root.scheduleDockHide();
+                    }
+                }
+            }
+
+            Repeater {
+                model: root.sectionBreakAfterDockIndices
+
+                delegate: DockSectionDivider {
+                    required property int modelData
+                    mainCenter: root.baseSeparatorPositionAfter(modelData)
+                    crossCenter: root.baseSurfaceCrossLength / 2
+                }
+            }
+
+            Rectangle {
+                visible: root.desktopSwitcherVisible
+                    && root.dockItemCount > 0
+                color: Kirigami.Theme.textColor
+                opacity: 0.24
+                radius: 1
+                width: root.isVertical
+                    ? root.baseIconSize * 0.62 : 1
+                height: root.isVertical
+                    ? 1 : root.baseIconSize * 0.62
+                x: root.isVertical
+                    ? root.crossMargin
+                        + (root.baseIconSize - width) / 2
+                    : root.baseDesktopSeparatorPosition() - width / 2
+                y: root.isVertical
+                    ? root.baseDesktopSeparatorPosition() - height / 2
+                    : root.crossMargin
+                        + (root.baseIconSize - height) / 2
+            }
+
+            DesktopSwitcher {
+                visible: root.desktopSwitcherVisible
+                x: root.isVertical ? root.crossMargin
+                    : root.baseDesktopSwitcherStart()
+                y: root.isVertical
+                    ? root.baseDesktopSwitcherStart() : root.crossMargin
+            }
+
+            Repeater {
+                id: baseRepeater
+
+                model: tasksModel
+
+                delegate: TaskDelegate {
+                    displayScale: 1.0
+                    displayCrossExtent: root.baseIconSize
+                    x: root.isVertical ? root.crossMargin
+                        : root.baseCenterForIndex(
+                            root.taskDockStartIndex
+                                + root.visualIndexForModelIndex(index))
+                            - scaledSize / 2
+                    y: root.isVertical
+                        ? root.baseCenterForIndex(
+                            root.taskDockStartIndex
+                                + root.visualIndexForModelIndex(index))
+                            - scaledSize / 2
+                        : root.crossMargin
+                }
+            }
+
+            Repeater {
+                id: basePendingMinimizeRepeater
+                model: root.pendingMinimizeTargets
+                delegate: PendingMinimizeGeometryDelegate {}
+            }
+
+            Repeater {
+                id: baseRecentRepeater
+                model: root.closedRecentApps
+                delegate: RecentAppDelegate {}
+            }
+
+            Repeater {
+                model: root.folderItemCount
+
+                delegate: UtilityDelegate {
+                    required property int index
+
+                    folderIndex: index
+                    folderUrl: root.folderUrlAt(index)
+                    dockIndex: root.folderDockIndex + index
+                    utilityType: "folder"
+                    x: root.isVertical ? root.crossMargin
+                        : root.baseCenterForIndex(dockIndex)
+                            - scaledSize / 2
+                    y: root.isVertical
+                        ? root.baseCenterForIndex(dockIndex)
+                            - scaledSize / 2
+                        : root.crossMargin
+                }
+            }
+
+            Repeater {
+                model: root.showRemovableVolumes ? removableVolumesModel : 0
+
+                delegate: RemovableVolumeDelegate {
+                    required property int index
+                    required property string udi
+                    required property string displayName
+                    required property string iconName
+                    required property string kind
+                    required property string errorText
+                    required property bool canOpen
+                    required property bool canRemove
+                    required property bool mounted
+                    required property bool busy
+                    required property string operation
+
+                    volumeUdi: udi
+                    volumeDisplayName: displayName
+                    volumeIconName: iconName
+                    volumeKind: kind
+                    volumeCanOpen: canOpen
+                    volumeCanRemove: canRemove
+                    volumeErrorText: errorText
+                    volumeMounted: mounted
+                    volumeBusy: busy
+                    volumeOperation: operation
+
+                    dockIndex: root.removableVolumeDockStartIndex + index
+                    x: root.isVertical ? root.crossMargin
+                        : root.baseCenterForIndex(dockIndex) - scaledSize / 2
+                    y: root.isVertical
+                        ? root.baseCenterForIndex(dockIndex) - scaledSize / 2
+                        : root.crossMargin
+                }
+            }
+
+            Repeater {
+                id: baseMinimizedRepeater
+                model: root.minimizedWindowTiles
+                delegate: MinimizedWindowDelegate {}
+            }
+
+            UtilityDelegate {
+                id: trashBaseItem
+
+                visible: root.showTrash
+                dockIndex: root.trashDockIndex
+                utilityType: "trash"
+                x: root.isVertical ? root.crossMargin
+                    : root.baseCenterForIndex(dockIndex) - scaledSize / 2
+                y: root.isVertical
+                    ? root.baseCenterForIndex(dockIndex) - scaledSize / 2
+                    : root.crossMargin
+            }
+
+            PowerDelegate {
+                id: powerBaseItem
+
+                visible: root.showPowerButton
+                dockIndex: root.powerButtonDockIndex
+                x: root.isVertical ? root.crossMargin
+                    : root.baseCenterForIndex(dockIndex) - scaledSize / 2
+                y: root.isVertical
+                    ? root.baseCenterForIndex(dockIndex) - scaledSize / 2
+                    : root.crossMargin
+            }
+        }
+    }
+
+    Window {
+        id: edgeWindow
+
+        objectName: "macOSDockEdge"
+        title: "macOS Dock Edge"
+        readonly property real sensorThickness: Math.max(1, root.panelEdgeMargin)
+        readonly property real mainLength: root.overlayWindowMainLength
+        readonly property real restingStart: (mainLength - root.baseWindowMainLength) / 2
+        width: root.isVertical ? sensorThickness : mainLength
+        height: root.isVertical ? mainLength : sensorThickness
+        flags: Qt.WindowDoesNotAcceptFocus | Qt.FramelessWindowHint
+        color: "transparent"
+        visible: root.dockAvailable && (root.panelEdgeMargin > 0 || root.autoHideRequired)
+
+        DockEffects.BlurRegion {
+            window: edgeWindow
+            enabled: false
+            inputRegion: {
+                // Restrict the transparent input surface to the shelf's span.
+                const start = root.overlayVisible
+                    ? (root.isVertical ? overlayBackgroundSurface.y : overlayBackgroundSurface.x)
+                    : edgeWindow.restingStart;
+                const length = root.overlayVisible
+                    ? (root.isVertical ? overlayBackgroundSurface.height : overlayBackgroundSurface.width)
+                    : root.baseWindowMainLength;
+                const left = Math.floor(start / 4) * 4;
+                const right = Math.ceil((start + length) / 4) * 4;
+                return root.isVertical
+                    ? Qt.rect(0, left, edgeWindow.sensorThickness, right - left)
+                    : Qt.rect(left, 0, right - left, edgeWindow.sensorThickness);
+            }
+        }
+
+        LayerShell.Window.scope: "macosdock-edge"
+        LayerShell.Window.anchors: {
+            if (root.dockLocation === PlasmaCore.Types.TopEdge) {
+                return LayerShell.Window.AnchorTop;
+            }
+            if (root.dockLocation === PlasmaCore.Types.LeftEdge) {
+                return LayerShell.Window.AnchorLeft;
+            }
+            if (root.dockLocation === PlasmaCore.Types.RightEdge) {
+                return LayerShell.Window.AnchorRight;
+            }
+            return LayerShell.Window.AnchorBottom;
+        }
+        LayerShell.Window.margins.left: 0
+        LayerShell.Window.margins.top: 0
+        LayerShell.Window.margins.right: 0
+        LayerShell.Window.margins.bottom: 0
+        LayerShell.Window.exclusionZone: -1
+        LayerShell.Window.layer: root.fullscreenWindowPresent
+            ? LayerShell.Window.LayerOverlay : LayerShell.Window.LayerTop
+        LayerShell.Window.keyboardInteractivity:
+            LayerShell.Window.KeyboardInteractivityNone
+        LayerShell.Window.activateOnShow: false
+        LayerShell.Window.wantsToBeOnActiveScreen: true
+
+        onVisibleChanged: {
+            if (!visible) {
+                root.edgeHovered = false;
+                root.scheduleOverlayClose();
+                root.scheduleDockHide();
+            }
+            // Fensterwechsel: die neu gemappte Fläche muss die Geometrie
+            // übernehmen, sonst zeigt KWin weiter auf die zerstörte alte.
+            root.republishTaskGeometry();
+            geometryRepublishTimer.restart();
+        }
+
+        Item {
+            anchors.fill: parent
+
+            // Ist das Dock automatisch versteckt (Vollbild oder maximiertes
+            // Fenster bei hideOnMaximized), sind Basis- und Overlay-Fenster
+            // nicht gemappt. Ihre wl_surface existiert dann nicht mehr und KWin
+            // verliert die veröffentlichte Minimier-Geometrie — die Animation
+            // fliegt anschließend in eine Ersatzposition statt zum Icon.
+            //
+            // Dieses Kantenfenster ist genau in diesem Zustand gemappt und
+            // exakt so lang wie das Dock. Wir veröffentlichen die Geometrie
+            // deshalb hier weiter: an der Bildschirmkante, aber an der
+            // richtigen Position des jeweiligen Icons.
+            Repeater {
+                id: edgeGeometryRepeater
+
+                model: tasksModel
+
+                delegate: Item {
+                    id: edgeGeometryProxy
+
+                    required property int index
+
+                    readonly property real proxyCenter: edgeWindow.restingStart + root.baseCenterForIndex(
+                        root.taskDockStartIndex
+                            + root.visualIndexForModelIndex(index))
+
+                    // Unsichtbar, aber nicht `visible: false` — die Geometrie
+                    // eines Items muss im Szenengraph auflösbar bleiben.
+                    opacity: 0
+                    width: root.isVertical ? edgeWindow.width : root.baseIconSize
+                    height: root.isVertical ? root.baseIconSize : edgeWindow.height
+                    x: root.isVertical ? 0 : proxyCenter - width / 2
+                    y: root.isVertical ? proxyCenter - height / 2 : 0
+
+                    function publishEdgeGeometry() {
+                        if (!edgeWindow.visible || root.dockWindowVisible) {
+                            return;
+                        }
+                        root.publishDelegateGeometry(index, edgeGeometryProxy,
+                            edgeWindow);
+                    }
+
+                    onXChanged: Qt.callLater(publishEdgeGeometry)
+                    onYChanged: Qt.callLater(publishEdgeGeometry)
+                    onWidthChanged: Qt.callLater(publishEdgeGeometry)
+                    onHeightChanged: Qt.callLater(publishEdgeGeometry)
+                    Component.onCompleted: Qt.callLater(publishEdgeGeometry)
+                }
+            }
+
+            LauncherDropTarget {
+                sensor: true
+                enabled: root.autoHideRequired
+            }
+            FolderDropTarget {
+                anchors.fill: parent
+                enabled: root.autoHideRequired
+                z: 1
+            }
+
+            HoverHandler {
+                id: edgeHover
+                cursorShape: Qt.ArrowCursor
+
+                function followPointer() {
+                    if (!root.taskDragActive)
+                        root.lastPointerMain = root.isVertical ? point.position.y : point.position.x;
+                }
+
+                onPointChanged: if (hovered) followPointer()
+                onHoveredChanged: {
+                    root.edgeHovered = hovered;
+                    if (hovered) {
+                        followPointer();
+                        root.revealDock();
+                        root.overlayOpen = true;
+                        overlayCloseTimer.stop();
+                    } else {
+                        root.scheduleOverlayClose();
+                        root.scheduleDockHide();
+                    }
+                }
+            }
+        }
+    }
+
+    Window {
+        id: overlayWindow
+
+        objectName: "macOSDock"
+        title: "macOS Dock"
+        width: root.overlayWindowWidth
+        height: root.overlayWindowHeight
+        flags: Qt.WindowDoesNotAcceptFocus | Qt.FramelessWindowHint
+        color: "transparent"
+        visible: root.overlayVisible
+
+        LayerShell.Window.scope: "dock"
+        LayerShell.Window.anchors: {
+            if (root.dockLocation === PlasmaCore.Types.TopEdge) {
+                return LayerShell.Window.AnchorTop;
+            }
+            if (root.dockLocation === PlasmaCore.Types.LeftEdge) {
+                return LayerShell.Window.AnchorLeft;
+            }
+            if (root.dockLocation === PlasmaCore.Types.RightEdge) {
+                return LayerShell.Window.AnchorRight;
+            }
+            return LayerShell.Window.AnchorBottom;
+        }
+        LayerShell.Window.margins.left: root.panelEdgeMargin
+        LayerShell.Window.margins.top: root.panelEdgeMargin
+        LayerShell.Window.margins.right: root.panelEdgeMargin
+        LayerShell.Window.margins.bottom: root.panelEdgeMargin
+        LayerShell.Window.exclusionZone: root.dockExclusionZone
+        LayerShell.Window.layer: root.fullscreenWindowPresent
+            ? LayerShell.Window.LayerOverlay : LayerShell.Window.LayerTop
+        LayerShell.Window.keyboardInteractivity:
+            LayerShell.Window.KeyboardInteractivityNone
+        LayerShell.Window.activateOnShow: false
+        LayerShell.Window.wantsToBeOnActiveScreen: true
+
+        onVisibleChanged: {
+            if (!visible) {
+                root.overlayHovered = false;
+                root.scheduleLayerWindowRecovery();
+            }
+            root.republishTaskGeometry();
+            geometryRepublishTimer.restart();
+        }
+
+        Item {
+            id: overlayContent
+
+            anchors.fill: parent
+            transform: Translate {
+                x: root.dockSlideX(root.overlaySlideCrossLength)
+                y: root.dockSlideY(root.overlaySlideCrossLength)
+            }
+
+            readonly property real mainLength: root.isVertical ? height : width
+            readonly property var itemGeometry: calculateItemGeometry()
+            readonly property bool readyToClose:
+                root.overlayClosing && itemGeometry.atRest
+
+            onReadyToCloseChanged: {
+                if (readyToClose) Qt.callLater(finishClosing);
+            }
+
+            function finishClosing() {
+                if (readyToClose && !root.dockResizeActive && !root.overlayHovered && !root.baseHovered
+                        && !root.edgeHovered && root.openMenuCount === 0 && root.openPreviewCount === 0) {
+                    root.overlayOpen = false;
+                    Qt.callLater(root.republishTaskGeometry);
+                }
+            }
+            readonly property real currentIconMainLength:
+                itemGeometry.iconMainLength
+            readonly property real currentMainLength: itemGeometry.mainLength
+
+            DockMagnification {
+                id: hoverMotion
+                pointer: root.lastPointerMain
+                active: root.magnificationActive && root.maxScale > 1.0
+                automatic: root.openMenuCount === 0
+                    && !root.folderPopupOpenPending && !folderPopup.visible
+                response: root.magnificationSpring
+                damping: root.magnificationDamping
+                animationsEnabled: root.dockMotionEnabled
+            }
+
+            readonly property int edgeDockIndex: {
+                const cross = root.isVertical ? overlayHover.point.position.x : overlayHover.point.position.y;
+                const insideShelfPadding = overlayHover.hovered && (overlayIcons.growsTowardStart
+                    ? cross >= overlayIcons.iconCrossStart + root.maximumIconSize
+                    : cross < overlayIcons.iconCrossStart + root.indicatorSpace);
+                if (!root.edgeHovered && !insideShelfPadding)
+                    return -1;
+                const pointer = root.lastPointerMain;
+                for (let i = 0; i < itemGeometry.centers.length; ++i) {
+                    if (Math.abs(pointer - itemGeometry.centers[i]) <= itemGeometry.extents[i] / 2)
+                        return i;
+                }
+                return -1;
+            }
+
+            function edgeOverIndex(index) {
+                return index >= 0 && index === edgeDockIndex;
+            }
+
+            function scaleAtDockIndex(index) {
+                return index >= 0 && index < itemGeometry.extents.length
+                    ? itemGeometry.extents[index] / root.baseIconSize : 1.0;
+            }
+
+            function calculateItemGeometry() {
+                var count = root.dockItemCount;
+                if (count <= 0) {
+                    return {
+                        atRest: true,
+                        largestExtent: root.baseIconSize,
+                        iconMainLength: 0,
+                        start: (mainLength - root.desktopSwitcherMainExtent) / 2,
+                        mainLength: root.desktopSwitcherMainExtent,
+                        centers: [],
+                        extents: []
+                    };
+                }
+
+                const restStart = (mainLength - root.restMainLength - root.launcherGap) / 2;
+                const restingCenters = Array.from({length: count}, (_, index) =>
+                    restStart + root.baseCenterForIndex(index) - root.mainMargin);
+                const geometry = MagnificationLayout.sampleIcons(restingCenters, hoverMotion.sample,
+                    root.baseIconSize, root.zoomRadius, root.maxScale);
+                const centers = geometry.centers;
+                const extents = geometry.extents;
+                const firstEdge = centers[0] - extents[0] / 2;
+                const lastEdge = centers[count - 1] + extents[count - 1] / 2;
+                const iconMainLength = lastEdge - firstEdge;
+                return {
+                    atRest: geometry.atRest,
+                    largestExtent: Math.max(...extents),
+                    iconMainLength: iconMainLength,
+                    start: firstEdge - root.desktopSwitcherLeadingExtent,
+                    mainLength: iconMainLength + root.desktopSwitcherMainExtent + root.desktopSwitcherSectionSpacing,
+                    centers: centers,
+                    extents: extents
+                };
+            }
+
+            function centerForVisualIndex(index) {
+                return index >= 0 && index < itemGeometry.centers.length
+                    ? itemGeometry.centers[index] : 0;
+            }
+
+            function centerForModelIndex(index) {
+                return centerForVisualIndex(
+                    root.taskDockStartIndex
+                        + root.visualIndexForModelIndex(index));
+            }
+
+            function separatorPositionAfter(index) {
+                if (index < 0 || index >= itemGeometry.centers.length) {
+                    return 0;
+                }
+                const trailing = itemGeometry.centers[index] + itemGeometry.extents[index] / 2;
+                if (index + 1 < itemGeometry.centers.length) {
+                    const leading = itemGeometry.centers[index + 1] - itemGeometry.extents[index + 1] / 2;
+                    return (trailing + leading) / 2;
+                }
+                return trailing + (root.itemSpacing + root.utilitySectionGap) / 2;
+            }
+
+            function desktopSwitcherStart() {
+                var start = itemGeometry.start;
+                if (root.desktopSwitcherOnLeft
+                        || root.dockItemCount === 0) {
+                    return start;
+                }
+                return start + currentIconMainLength
+                    + root.desktopSwitcherSectionSpacing;
+            }
+
+            function desktopSeparatorPosition() {
+                if (!root.desktopSwitcherVisible
+                        || root.dockItemCount === 0) {
+                    return 0;
+                }
+                var start = itemGeometry.start;
+                return root.desktopSwitcherOnLeft
+                    ? start + root.desktopSwitcherMainExtent
+                        + root.desktopSwitcherSectionSpacing / 2
+                    : start + currentIconMainLength
+                        + root.desktopSwitcherSectionSpacing / 2;
+            }
+
+            function desktopSwitcherCrossStart(crossExtent) {
+                if (!root.isVertical) {
+                    if (root.dockLocation === PlasmaCore.Types.TopEdge) {
+                        return 0;
+                    }
+                    if (root.dockLocation === PlasmaCore.Types.BottomEdge) {
+                        return root.maximumIconSize - crossExtent;
+                    }
+                } else {
+                    if (root.dockLocation === PlasmaCore.Types.LeftEdge) {
+                        return 0;
+                    }
+                    if (root.dockLocation === PlasmaCore.Types.RightEdge) {
+                        return root.maximumIconSize - crossExtent;
+                    }
+                }
+                return (root.maximumIconSize - crossExtent) / 2;
+            }
+
+            function visualIndexAtMainPosition(pos) {
+                var count = root.taskVisualCount;
+                if (count <= 0) {
+                    return -1;
+                }
+                var bestIndex = 0;
+                var minDiff = Math.abs(pos - centerForVisualIndex(
+                    root.taskDockStartIndex));
+                for (var i = 1; i < count; ++i) {
+                    var diff = Math.abs(pos - centerForVisualIndex(
+                        root.taskDockStartIndex + i));
+                    if (diff < minDiff) {
+                        minDiff = diff;
+                        bestIndex = i;
+                    }
+                }
+                return bestIndex;
+            }
+
+            DockBackground {
+                id: overlayBackgroundSurface
+
+                z: 0
+                surfaceOpacity: root.backgroundOpacity
+                useThemeColor: root.useThemeBackground
+                customColor: root.customBackgroundColor
+                requestedRadius: root.cornerRadius
+                borderOpacity: root.borderOpacity
+                shadowOpacity: root.shadowOpacity
+                showHighlight: root.showHighlight
+                highlightStrength: 0.58
+                x: root.isVertical
+                    ? overlayContent.surfaceCrossStart(width)
+                    : overlayContent.itemGeometry.start - root.mainMargin
+                y: root.isVertical
+                    ? overlayContent.itemGeometry.start - root.mainMargin
+                    : overlayContent.surfaceCrossStart(height)
+                width: root.isVertical
+                    ? root.baseSurfaceCrossLength
+                    : overlayContent.currentMainLength + 2 * root.mainMargin
+                height: root.isVertical
+                    ? overlayContent.currentMainLength + 2 * root.mainMargin
+                    : root.baseSurfaceCrossLength
+            }
+
+            FolderDropTarget {
+                x: overlayBackgroundSurface.x
+                y: overlayBackgroundSurface.y
+                width: overlayBackgroundSurface.width
+                height: overlayBackgroundSurface.height
+                z: 1
+                excludedItems: [trashOverlayItem, powerOverlayItem]
+            }
+            LauncherDropTarget { overlay: true }
+
+            Rectangle {
+                x: overlayBackgroundSurface.x
+                y: overlayBackgroundSurface.y
+                width: overlayBackgroundSurface.width
+                height: overlayBackgroundSurface.height
+                z: 9998
+                visible: root.folderDropActive
+                color: "transparent"
+                radius: root.cornerRadius
+                border.width: 1
+                border.color: Qt.alpha(Kirigami.Theme.textColor, 0.4)
+            }
+
+            function surfaceCrossStart(surfaceCrossLength) {
+                var crossLength = root.isVertical ? width : height;
+                if (!root.isVertical) {
+                    if (root.dockLocation === PlasmaCore.Types.TopEdge) {
+                        return 0;
+                    }
+                    if (root.dockLocation === PlasmaCore.Types.BottomEdge) {
+                        return crossLength - surfaceCrossLength;
+                    }
+                } else {
+                    if (root.dockLocation === PlasmaCore.Types.LeftEdge) {
+                        return 0;
+                    }
+                    if (root.dockLocation === PlasmaCore.Types.RightEdge) {
+                        return crossLength - surfaceCrossLength;
+                    }
+                }
+                return (crossLength - surfaceCrossLength) / 2;
+            }
+
+            HoverHandler {
+                id: overlayHover
+
+                cursorShape: Qt.ArrowCursor
+                onPointChanged: {
+                    if (hovered && !root.taskDragActive) {
+                        root.lastPointerMain = root.isVertical
+                            ? point.position.y : point.position.x;
+                        if (root.openContextMenu === taskMenu) {
+                            const target = overlayContent.contextTargetAt(point.position);
+                            if (target && target !== taskMenu.sourceItem) {
+                                taskMenu.switchingFromDock = true;
+                                root.closeOpenContextMenu();
+                            }
+                        }
+                    }
+                }
+                onHoveredChanged: {
+                    root.overlayHovered = hovered;
+                    if (hovered) {
+                        root.lastPointerMain = root.isVertical
+                            ? point.position.y : point.position.x;
+                        root.revealDock();
+                        root.overlayOpen = true;
+                        overlayCloseTimer.stop();
+                    } else {
+                        root.scheduleOverlayClose();
+                        root.scheduleDockHide();
+                    }
+                }
+            }
+
+            function contextTargetAt(point) {
+                const candidates = [trashOverlayItem, powerOverlayItem];
+                for (const repeater of [overlayRepeater, overlayRecentRepeater,
+                                       folderOverlayRepeater, removableVolumeOverlayRepeater,
+                                       overlayMinimizedRepeater]) {
+                    for (let index = 0; index < repeater.count; ++index)
+                        candidates.push(repeater.itemAt(index));
+                }
+                let target = null;
+                let nearest = Infinity;
+                for (const item of candidates) {
+                    if (!item?.visible || !item.enabled)
+                        continue;
+                    const distance = item.iconHitDistance(overlayContent, point, root.itemSpacing);
+                    if (distance < nearest) {
+                        nearest = distance;
+                        target = item;
+                    }
+                }
+                return target;
+            }
+
+            TapHandler {
+                id: dockBackgroundTap
+                property Item contextTarget: null
+                acceptedButtons: Qt.RightButton
+                gesturePolicy: TapHandler.ReleaseWithinBounds
+                onPressedChanged: {
+                    if (pressed)
+                        contextTarget = overlayContent.contextTargetAt(point.pressPosition);
+                }
+                onTapped: {
+                    // A Wayland popup can replay release coordinates in its
+                    // old window. The press was delivered in the Dock's space.
+                    const click = dockBackgroundTap.point.pressPosition;
+                    const target = dockBackgroundTap.contextTarget ?? overlayContent.contextTargetAt(click);
+                    dockBackgroundTap.contextTarget = null;
+                    if (target?.visible && target.enabled) {
+                        root.pendingContextTarget = target;
+                        if (root.openContextMenu)
+                            root.closeOpenContextMenu();
+                        else
+                            Qt.callLater(root.showPendingContextTarget);
+                        return;
+                    }
+                    const shelf = overlayBackgroundSurface;
+                    const anchor = root.isVertical
+                        ? Qt.point(root.dockLocation === PlasmaCore.Types.LeftEdge
+                            ? shelf.x + shelf.width : shelf.x, click.y)
+                        : Qt.point(click.x, root.dockLocation === PlasmaCore.Types.TopEdge
+                            ? shelf.y + shelf.height : shelf.y);
+                    dockMenu.openAtPoint(overlayContent, anchor, 4);
+                }
+            }
+
+            TrackedMenu {
+                id: dockMenu
+
+                DockMenuItem {
+                    text: i18n("Add Apps…")
+                    icon.name: "list-add"
+                    visible: root.addAppsAvailable
+                    onTriggered: root.openAddApps("")
+                }
+
+                DockMenuItem {
+                    text: i18n("Show Recent Apps")
+                    checkable: true
+                    checked: root.showRecentApps
+                    onTriggered:
+                        Plasmoid.configuration.showRecentApps = !root.showRecentApps
+                }
+
+                DockMenuItem {
+                    text: i18n("Configure Dock…")
+                    icon.name: "configure"
+                    onTriggered: Plasmoid.internalAction("configure").trigger()
+                }
+            }
+
+            Item {
+                id: overlayIcons
+
+                z: 1
+
+                readonly property bool growsTowardStart:
+                    root.dockLocation === PlasmaCore.Types.BottomEdge
+                    || root.dockLocation === PlasmaCore.Types.RightEdge
+                readonly property real iconCrossStart:
+                    overlayContent.surfaceCrossStart(root.baseSurfaceCrossLength)
+                    + root.crossMargin - (growsTowardStart
+                        ? root.maximumIconSize - root.baseIconSize : 0)
+                x: root.isVertical ? iconCrossStart : 0
+                y: root.isVertical ? 0 : iconCrossStart
+                width: root.isVertical
+                    ? root.maximumIconSize + root.indicatorSpace
+                    : overlayContent.width
+                height: root.isVertical
+                    ? overlayContent.height
+                    : root.maximumIconSize + root.indicatorSpace
+
+                Repeater {
+                    model: root.sectionBreakAfterDockIndices
+
+                    delegate: DockSectionDivider {
+                        required property int modelData
+                        mainCenter: overlayContent.separatorPositionAfter(modelData)
+                        crossCenter: (root.isVertical
+                            ? overlayBackgroundSurface.x - overlayIcons.x
+                            : overlayBackgroundSurface.y - overlayIcons.y)
+                            + root.baseSurfaceCrossLength / 2
+                    }
+                }
+
+                Rectangle {
+                    visible: root.desktopSwitcherVisible
+                        && root.dockItemCount > 0
+                    color: Kirigami.Theme.textColor
+                    opacity: 0.24
+                    radius: 1
+                    width: root.isVertical
+                        ? root.baseIconSize * 0.62 : 1
+                    height: root.isVertical
+                        ? 1 : root.baseIconSize * 0.62
+                    x: root.isVertical
+                        ? (root.maximumIconSize - width) / 2
+                        : overlayContent.desktopSeparatorPosition()
+                            - width / 2
+                    y: root.isVertical
+                        ? overlayContent.desktopSeparatorPosition()
+                            - height / 2
+                        : (root.maximumIconSize - height) / 2
+                }
+
+                DesktopSwitcher {
+                    visible: root.desktopSwitcherVisible
+                    x: root.isVertical
+                        ? overlayContent.desktopSwitcherCrossStart(crossExtent)
+                        : overlayContent.desktopSwitcherStart()
+                    y: root.isVertical
+                        ? overlayContent.desktopSwitcherStart()
+                        : overlayContent.desktopSwitcherCrossStart(crossExtent)
+                }
+
+                Repeater {
+                    id: overlayRepeater
+
+                    model: tasksModel
+
+                    delegate: TaskDelegate {
+                        inOverlay: true
+                        readonly property int dockIndex: root.taskDockStartIndex
+                            + root.visualIndexForModelIndex(index)
+                        edgePointerOver: overlayContent.edgeOverIndex(dockIndex)
+                        displayScale: overlayContent.scaleAtDockIndex(dockIndex)
+                        displayCrossExtent: root.maximumIconSize
+                        x: root.isVertical ? 0
+                            : overlayContent.centerForModelIndex(index)
+                                - scaledSize / 2
+                        y: root.isVertical
+                            ? overlayContent.centerForModelIndex(index)
+                                - scaledSize / 2 : 0
+                    }
+                }
+
+                Repeater {
+                    id: overlayPendingMinimizeRepeater
+                    model: root.pendingMinimizeTargets
+                    delegate: PendingMinimizeGeometryDelegate { inOverlay: true }
+                }
+
+                Repeater {
+                    id: overlayRecentRepeater
+                    model: root.closedRecentApps
+                    delegate: RecentAppDelegate { inOverlay: true }
+                }
+
+                Repeater {
+                    id: folderOverlayRepeater
+
+                    model: root.folderItemCount
+
+                    delegate: UtilityDelegate {
+                        required property int index
+
+                        inOverlay: true
+                        folderIndex: index
+                        folderUrl: root.folderUrlAt(index)
+                        dockIndex: root.folderDockIndex + index
+                        utilityType: "folder"
+                        edgePointerOver: overlayContent.edgeOverIndex(dockIndex)
+                        displayScale: overlayContent.scaleAtDockIndex(dockIndex)
+                        displayCrossExtent: root.maximumIconSize
+                        x: root.isVertical ? 0
+                            : overlayContent.centerForVisualIndex(dockIndex)
+                                - scaledSize / 2
+                        y: root.isVertical
+                            ? overlayContent.centerForVisualIndex(dockIndex)
+                                - scaledSize / 2 : 0
+                    }
+                }
+
+                Repeater {
+                    id: removableVolumeOverlayRepeater
+
+                    model: root.showRemovableVolumes ? removableVolumesModel : 0
+
+                    delegate: RemovableVolumeDelegate {
+                        required property int index
+                        required property string udi
+                        inOverlay: true
+                        required property string displayName
+                        required property string iconName
+                        required property string kind
+                        required property string errorText
+                        required property bool canOpen
+                        required property bool canRemove
+                        required property bool mounted
+                        required property bool busy
+                        required property string operation
+
+                        volumeUdi: udi
+                        volumeDisplayName: displayName
+                        volumeIconName: iconName
+                        volumeKind: kind
+                        volumeCanOpen: canOpen
+                        volumeCanRemove: canRemove
+                        volumeErrorText: errorText
+                        volumeMounted: mounted
+                        volumeBusy: busy
+                        volumeOperation: operation
+
+                        dockIndex: root.removableVolumeDockStartIndex + index
+                        edgePointerOver: overlayContent.edgeOverIndex(dockIndex)
+                        displayScale: overlayContent.scaleAtDockIndex(dockIndex)
+                        displayCrossExtent: root.maximumIconSize
+                        x: root.isVertical ? 0
+                            : overlayContent.centerForVisualIndex(dockIndex)
+                                - scaledSize / 2
+                        y: root.isVertical
+                            ? overlayContent.centerForVisualIndex(dockIndex)
+                                - scaledSize / 2 : 0
+                    }
+                }
+
+                Repeater {
+                    id: overlayMinimizedRepeater
+                    model: root.minimizedWindowTiles
+                    delegate: MinimizedWindowDelegate { inOverlay: true }
+                }
+
+                UtilityDelegate {
+                    id: trashOverlayItem
+
+                    visible: root.showTrash
+                    inOverlay: true
+                    dockIndex: root.trashDockIndex
+                    utilityType: "trash"
+                    edgePointerOver: overlayContent.edgeOverIndex(dockIndex)
+                    displayScale: overlayContent.scaleAtDockIndex(dockIndex)
+                    displayCrossExtent: root.maximumIconSize
+                    x: root.isVertical ? 0
+                        : overlayContent.centerForVisualIndex(dockIndex)
+                            - scaledSize / 2
+                    y: root.isVertical
+                        ? overlayContent.centerForVisualIndex(dockIndex)
+                            - scaledSize / 2 : 0
+                }
+
+                PowerDelegate {
+                    id: powerOverlayItem
+
+                    visible: root.showPowerButton
+                    inOverlay: true
+                    dockIndex: root.powerButtonDockIndex
+                    edgePointerOver: overlayContent.edgeOverIndex(dockIndex)
+                    displayScale: overlayContent.scaleAtDockIndex(dockIndex)
+                    displayCrossExtent: root.maximumIconSize
+                    x: root.isVertical ? 0
+                        : overlayContent.centerForVisualIndex(dockIndex)
+                            - scaledSize / 2
+                    y: root.isVertical
+                        ? overlayContent.centerForVisualIndex(dockIndex)
+                            - scaledSize / 2 : 0
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,241 @@
+@-moz-document url("about:home"), url("about:newtab") {
+  @media (forced-colors: none) {
+    body {
+      --start-image: linear-gradient(140deg, #acd6ea, #ccd2ec 55%, #edd8c6);
+      --wash: rgb(239 238 237 / 86%);
+      background: light-dark(#eeeded,#262626) !important;
+      isolation: isolate;
+    }
+    @media (prefers-color-scheme: dark) {
+      body { --start-image: linear-gradient(140deg, #163b51, #2c3051 55%, #52374a); --wash: rgb(36 35 33 / 91%); }
+    }
+    @media (prefers-reduced-transparency: no-preference) {
+      body::before {
+        content: ""; position:fixed; inset:-112px auto auto -60px;
+        /* Continue the matching toolbar image. Blur at quarter resolution. */
+        width:calc(25vw + 30px);
+        height:calc(25vh + 43px);
+        transform-origin:top left;
+        transform:scale(4); pointer-events:none;
+        background: linear-gradient(var(--wash),var(--wash)), var(--start-image) center / cover no-repeat;
+        filter: blur(8.75px) saturate(.45);
+        z-index:-1;
+      }
+    }
+    body:has(.top-sites-list .top-site-outer) :is(.logo-and-wordmark-wrapper, .search-wrapper) {
+      display: none !important;
+    }
+
+    @media (max-width: 760px) {
+      .nova-outer-wrapper .container:has(.top-sites-list) {
+        grid-template-columns: 8px minmax(0, 1fr) 8px !important;
+        column-gap: 8px !important;
+        min-inline-size: 0 !important;
+      }
+      .content:has(.top-sites-list) {
+        min-inline-size: 0 !important;
+        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+      }
+    }
+
+    .top-sites-list-wrapper {
+      min-inline-size:0;
+      justify-self:center;
+      inline-size:min(746px,calc(100vw - 64px)) !important;
+      grid-column:1 / -1 !important;
+    }
+    @media (min-width: 1400px) {
+      .top-sites-only .top-sites-list-wrapper { inline-size:1116px !important; }
+    }
+    .top-sites-list .tile {
+      .icon-stack, .icon-wrapper, .rich-icon {
+        width:60px !important;
+        height:60px !important;
+      }
+      .icon-stack:has(.letter-fallback), .icon-wrapper.letter-fallback {
+        width:72px !important;
+        height:72px !important;
+        border-radius:18px !important;
+        font-size:32px !important;
+      }
+    }
+    .top-sites-list .tile .letter-fallback::before { font-size:32px !important; }
+    .top-sites-list {
+      display:grid !important;
+      grid-template-columns: repeat(auto-fill, 93px) !important;
+      justify-content:center;
+      justify-items:center;
+      align-items:start;
+      inline-size:100% !important;
+      margin:0 !important;
+      padding:0 0 12px !important;
+      gap:12px 0 !important;
+      color:light-dark(#222,#f8f8f8);
+    }
+    .top-sites-list::before {
+      content:"Favorites" / "";
+      grid-column:1 / -1 !important;
+      justify-self:start;
+      font-size:22px;
+      line-height:26px;
+      font-weight:650;
+      margin:0 0 2px 10px;
+    }
+    .top-sites-list > .top-site-outer { margin:0 !important; }
+    .top-sites-list .top-site-outer .tile {
+      width:72px !important; height:72px !important;
+      border-radius:18px !important;
+      box-shadow:0 1px 3px rgb(0 0 0 / 10%);
+    }
+    .top-sites-list .title-label {color:light-dark(#222,#f8f8f8) !important; font-size:12px !important; font-weight:500 !important;}
+    .top-sites-list .top-site-inner > a:focus-visible .tile {
+      outline:2px solid Highlight;
+      outline-offset:2px;
+    }
+    @media (min-height:480px) {
+      .top-sites-only .top-sites-list-wrapper { position:relative; inset-block-start:28px; }
+    }
+    .personalizeButtonWrapper:has(.open-customization-button) {
+      inset-inline-end:20px !important;
+      inset-block-end:20px !important;
+    }
+    .open-customization-button {
+      opacity:0 !important;
+      position:relative;
+      width:54px !important;
+      height:28px !important;
+    }
+    .open-customization-button::part(button) {
+      min-width:54px !important;
+      max-width:54px !important;
+      height:28px !important;
+      padding:0 !important;
+      border:0 !important;
+      border-radius:14px !important;
+      opacity:0 !important;
+    }
+    .personalizeButtonWrapper:has(.open-customization-button:not([class*="animate-exit"]))::after {
+      position:absolute; inset:0;
+      display:grid; place-items:center;
+      pointer-events:none;
+      content:"Edit" / "";
+      font-size:13px; font-weight:600;
+      border-radius:14px;
+      background:light-dark(#fffc,#ffffff52);
+      color:light-dark(#202022,white);
+    }
+    .personalizeButtonWrapper:has(.open-customization-button:hover)::after { background:light-dark(white,#ffffff63); }
+    .personalizeButtonWrapper:has(.open-customization-button:active)::after { background:light-dark(#ddd,#ffffff40); }
+    .personalizeButtonWrapper:has(.open-customization-button:focus-within)::after { outline:2px solid Highlight; outline-offset:2px; }
+  }
+}
+
+/* Tahoe • Firefox View. Single batches only, so scrolling large window lists
+   and pinned tabs keeps Firefox's native geometry and keyboard navigation. */
+@-moz-document url-prefix("about:firefoxview") {
+  @media (max-width:759px) {
+    main#pages { min-inline-size:0; flex:1; }
+    .main-container { min-width:0 !important; width:calc(100% - 28px) !important; }
+    .open-tabs-options, .open-tabs-sort-wrapper { flex-wrap:wrap; gap:8px !important; }
+  }
+  @media (min-width:760px) and (forced-colors:none) {
+    :root {
+      --fxview-margin-top:20px !important;
+      --fxview-sidebar-width:54px !important;
+      --fxview-background-color:light-dark(#eeeded,#262626) !important;
+      --fxview-background-color-secondary:light-dark(#ffffff90,#333333) !important;
+      --fxview-primary-action-background:light-dark(#0867c9,#67b5ff) !important;
+    }
+    body { display:grid !important; grid-template-columns:54px minmax(0,1fr) !important; gap:0 !important; }
+    moz-page-nav {
+      --page-nav-collapsed:collapsed !important;
+      --page-nav-margin-block-start:20px !important;
+      margin-inline-start:11px !important;
+    }
+    main#pages { min-inline-size:0; }
+    .main-container { min-width:0 !important; width:calc(100% - 8px) !important; max-width:1600px !important; margin-inline:auto !important; }
+    .sticky-container {
+      flex-direction:row !important;
+      align-items:center !important;
+      flex-wrap:wrap;
+      justify-content:space-between !important;
+      gap:12px !important;
+      padding-block:12px 8px !important;
+      padding-inline-end:14px !important;
+    }
+    view-opentabs-card { --tahoe-group:tabs; }
+    @container style(--tahoe-group:tabs) {
+      .card-container {
+        background-color:transparent !important;
+        box-shadow:none !important;
+        padding-block-start:0 !important;
+      }
+      .card-container-header { margin-block-end:0 !important; }
+    }
+    .search-container { flex:0 1 260px; }
+    @media (prefers-reduced-motion:no-preference) {
+      .fxview-tab-list:not(.pinned,.hasContainerTab) > virtual-list > virtual-list:only-child > opentabs-tab-row {
+        transition:box-shadow 120ms ease;
+        &:hover { box-shadow:0 4px 14px #0003; }
+      }
+    }
+    .fxview-tab-list:not(.pinned,.hasContainerTab) > virtual-list > virtual-list:only-child:has(> opentabs-tab-row) {
+      display:grid !important;
+      grid-template-columns:repeat(auto-fill,minmax(min(100%,232px),1fr)) !important;
+      gap:24px 18px !important;
+      padding:6px !important;
+      > opentabs-tab-row {
+        --tahoe-tab:card;
+        display:grid !important;
+        grid-column:auto !important;
+        grid-template-columns:32px minmax(0,1fr) 32px !important;
+        grid-template-rows:28px minmax(0,1fr) !important;
+        height:clamp(144px,14.6vw,196px) !important;
+        border-radius:14px !important;
+        background:linear-gradient(light-dark(#fff,#222) 28px,transparent 28px),light-dark(#fafafa,#19191b) !important;
+        box-shadow:0 1px 4px #0002, inset 0 0 0 1px light-dark(#0001,#fff1);
+        &:is(:hover,:focus-within) { outline:2px solid var(--fxview-primary-action-background); outline-offset:1px; }
+      }
+    }
+    @container style(--tahoe-tab:card) {
+      .fxview-tab-row-main {
+        grid-area:1/1/-1/-1 !important;
+        grid-template-columns:minmax(0,1fr) !important;
+        grid-template-rows:28px 1fr 34px !important;
+        text-align:center !important;
+        padding:0 !important;
+        border-radius:14px !important;
+        gap:0 !important;
+        justify-items:center;
+      }
+      .fxview-tab-row-title {
+        grid-area:1/1 !important;
+        max-width:calc(100% - 68px);
+        font-size:13px !important;
+        font-weight:550;
+      }
+      .fxview-tab-row-favicon-wrapper {
+        grid-area:2/1 !important;
+        place-self:center;
+        scale:2.25;
+      }
+      .fxview-tab-row-url {
+        grid-area:3/1 !important;
+        max-width:calc(100% - 28px);
+        text-decoration:none !important;
+        font-size:12px;
+      }
+      .fxview-tab-row-date { display:none !important; }
+      .fxview-tab-row-button:is(.options-button,.dismiss-button) {
+        height:28px !important;
+        min-height:28px !important;
+      }
+      .fxview-tab-row-button.options-button { grid-area:1/3 !important; }
+      .fxview-tab-row-button.dismiss-button { grid-area:1/1 !important; }
+      .fxview-tab-row-main + span:empty { display:none !important; }
+      #fxview-tab-row-media-button { grid-area:2/3 !important; align-self:end; margin:0 6px 6px 0; }
+      .fxview-tab-row-button { z-index:1; }
+      .fxview-tab-row-main:focus-visible { outline-offset:-3px !important; }
+    }
+  }
+}
