@@ -58,10 +58,10 @@ index fc465cb..78c620a 100644
  {
      Q_OBJECT
 diff --git a/src/dolphincontextmenu.cpp b/src/dolphincontextmenu.cpp
-index b9b6edd..236c442 100644
+index 6ed7831..e64570e 100644
 --- a/src/dolphincontextmenu.cpp
 +++ b/src/dolphincontextmenu.cpp
-@@ -267,6 +267,17 @@ void DolphinContextMenu::addItemContextMenu()
+@@ -281,6 +281,17 @@ void DolphinContextMenu::addItemContextMenu()
  {
      Q_ASSERT(!m_fileInfo.isNull());
  
@@ -80,7 +80,7 @@ index b9b6edd..236c442 100644
      // This is updated live in DolphinMainWindow::slotSelectionChanged but there can
      // be situations where there are no selected items.
 diff --git a/src/dolphinmainwindow.cpp b/src/dolphinmainwindow.cpp
-index c8e7e5f..ce06106 100644
+index 3afac5b..a7cf2c0 100644
 --- a/src/dolphinmainwindow.cpp
 +++ b/src/dolphinmainwindow.cpp
 @@ -1,3 +1,4 @@
@@ -97,7 +97,7 @@ index c8e7e5f..ce06106 100644
  
  #include "admin/workerintegration.h"
  #include "dolphin_generalsettings.h"
-@@ -56,6 +59,8 @@
+@@ -55,6 +58,8 @@
  #include <KIO/OpenUrlJob>
  #include <KJobWidgets>
  #include <KLocalizedString>
@@ -118,8 +118,8 @@ index c8e7e5f..ce06106 100644
 +#include <QLabel>
  #include <QMenuBar>
  #include <QPushButton>
- #include <QSharedPointer>
-@@ -91,6 +99,8 @@
+ #include <QScopeGuard>
+@@ -92,6 +100,8 @@
  #include <QStandardPaths>
  #include <QTimer>
  #include <QToolButton>
@@ -128,7 +128,7 @@ index c8e7e5f..ce06106 100644
  #include <QtConcurrentRun>
  #include <dolphindebug.h>
  
-@@ -210,7 +220,278 @@ DolphinMainWindow::DolphinMainWindow()
+@@ -216,7 +226,278 @@ DolphinMainWindow::DolphinMainWindow()
      setupFileItemActions();
  
      const bool usePhoneUi{KRuntimePlatform::runtimePlatform().contains(QLatin1String("phone"))};
@@ -407,7 +407,7 @@ index c8e7e5f..ce06106 100644
      stateChanged(QStringLiteral("new_file"));
  
      QClipboard *clipboard = QApplication::clipboard();
-@@ -271,6 +552,19 @@ DolphinMainWindow::DolphinMainWindow()
+@@ -279,6 +560,19 @@ DolphinMainWindow::DolphinMainWindow()
  
  DolphinMainWindow::~DolphinMainWindow()
  {
@@ -427,7 +427,7 @@ index c8e7e5f..ce06106 100644
      // This fixes a crash on Wayland when closing the mainwindow while another dialog is open.
      disconnect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &DolphinMainWindow::updatePasteAction);
  
-@@ -602,7 +896,10 @@ bool DolphinMainWindow::event(QEvent *event)
+@@ -610,7 +904,10 @@ bool DolphinMainWindow::event(QEvent *event)
  {
      if (event->type() == QEvent::ShortcutOverride) {
          const QKeyEvent *keyEvent = static_cast<QKeyEvent *>(event);
@@ -439,15 +439,15 @@ index c8e7e5f..ce06106 100644
              event->accept();
              return true;
          }
-@@ -795,6 +1092,7 @@ void DolphinMainWindow::setSessionAutoSaveEnabled(bool enable)
+@@ -805,6 +1102,7 @@ void DolphinMainWindow::setSessionAutoSaveEnabled(bool enable)
  
          connect(m_tabWidget, &DolphinTabWidget::urlChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
          connect(m_tabWidget, &DolphinTabWidget::tabCountChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
 +        connect(m_tabWidget, &DolphinTabWidget::tabStateChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
          connect(m_tabWidget, &DolphinTabWidget::activeViewChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
+         connect(m_tabWidget, &DolphinTabWidget::tabPinStateChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
      } else if (m_sessionSaveTimer) {
-         m_sessionSaveTimer->stop();
-@@ -1603,6 +1901,11 @@ void DolphinMainWindow::updateHamburgerMenu()
+@@ -1634,6 +1932,11 @@ void DolphinMainWindow::updateHamburgerMenu()
              && !toolbarActions.contains(ac->action(QStringLiteral("view_settings"))))) {
          menu->addAction(ac->action(QStringLiteral("view_mode")));
      }
@@ -459,7 +459,7 @@ index c8e7e5f..ce06106 100644
      if (!toolBar()->isVisible() || !toolbarActions.contains(ac->action(QStringLiteral("view_settings")))) {
          menu->addAction(ac->action(QStringLiteral("show_hidden_files")));
          menu->addAction(ac->action(QStringLiteral("sort")));
-@@ -1786,6 +2089,17 @@ void DolphinMainWindow::setupActions()
+@@ -1822,6 +2125,17 @@ void DolphinMainWindow::setupActions()
  {
      auto hamburgerMenuAction = KStandardAction::hamburgerMenu(nullptr, nullptr, actionCollection());
  
@@ -477,7 +477,7 @@ index c8e7e5f..ce06106 100644
      // setup 'File' menu
      m_newFileMenu = new DolphinNewFileMenu(nullptr, nullptr, this);
      actionCollection()->addAction(QStringLiteral("new_menu"), m_newFileMenu);
-@@ -2076,6 +2390,66 @@ void DolphinMainWindow::setupActions()
+@@ -2120,6 +2434,66 @@ void DolphinMainWindow::setupActions()
      actionCollection()->setDefaultShortcut(editableLocation, Qt::Key_F6);
      connect(editableLocation, &KToggleAction::triggered, this, &DolphinMainWindow::toggleEditLocation);
  
@@ -544,7 +544,7 @@ index c8e7e5f..ce06106 100644
      QAction *replaceLocation = actionCollection()->addAction(QStringLiteral("replace_location"));
      replaceLocation->setText(i18nc("@action:inmenu Navigation Bar", "Replace Location"));
      // i18n: "enter" is used both in the meaning of "writing" and "going to" a new location here.
-@@ -2165,6 +2539,36 @@ void DolphinMainWindow::setupActions()
+@@ -2209,6 +2583,36 @@ void DolphinMainWindow::setupActions()
                                      "has their own <filename>Home</filename> that contains their personal files, "
                                      "as well as hidden folders for their applications' data and configuration files."));
  
@@ -581,7 +581,7 @@ index c8e7e5f..ce06106 100644
      // setup 'Tools' menu
      QAction *compareFiles = actionCollection()->addAction(QStringLiteral("compare_files"));
      compareFiles->setText(i18nc("@action:inmenu Tools", "Compare Files"));
-@@ -2354,7 +2758,11 @@ void DolphinMainWindow::setupDockWidgets()
+@@ -2398,7 +2802,11 @@ void DolphinMainWindow::setupDockWidgets()
      InformationPanel *infoPanel = new InformationPanel(infoDock);
      infoPanel->setCustomContextMenuActions({lockLayoutAction});
      connect(infoPanel, &InformationPanel::urlActivated, this, &DolphinMainWindow::handleUrl);
@@ -594,7 +594,7 @@ index c8e7e5f..ce06106 100644
  
      createPanelAction(QIcon::fromTheme(QStringLiteral("documentinfo")), Qt::Key_F11, infoDock, QStringLiteral("show_information_panel"));
  
-@@ -2777,6 +3185,17 @@ void DolphinMainWindow::refreshViews()
+@@ -2827,6 +3235,17 @@ void DolphinMainWindow::refreshViews()
  
  void DolphinMainWindow::connectViewSignals(DolphinViewContainer *container)
  {
@@ -613,7 +613,7 @@ index c8e7e5f..ce06106 100644
      connect(container, &DolphinViewContainer::writeStateChanged, this, &DolphinMainWindow::slotWriteStateChanged);
      slotWriteStateChanged(container->view()->isFolderWritable());
 diff --git a/src/dolphinnavigatorswidgetaction.cpp b/src/dolphinnavigatorswidgetaction.cpp
-index 184530b..639b3b3 100644
+index feccfea..bf91d05 100644
 --- a/src/dolphinnavigatorswidgetaction.cpp
 +++ b/src/dolphinnavigatorswidgetaction.cpp
 @@ -6,6 +6,13 @@
@@ -630,15 +630,15 @@ index 184530b..639b3b3 100644
  
  #include "trash/dolphintrash.h"
  
-@@ -18,6 +25,7 @@
- #include <KIO/CommandLauncherJob>
+@@ -19,6 +26,7 @@
+ #include <KJob>
  
  #include <QApplication>
 +#include <QDir>
  #include <QHBoxLayout>
  #include <QPushButton>
  #include <QStyle>
-@@ -71,7 +79,7 @@ void DolphinNavigatorsWidgetAction::adjustSpacing()
+@@ -72,7 +80,7 @@ void DolphinNavigatorsWidgetAction::adjustSpacing()
              leadingSpacing = 0;
          }
      }
@@ -647,7 +647,7 @@ index 184530b..639b3b3 100644
      spacing(Primary, Trailing)->setFixedWidth(trailingSpacing);
  
      // secondary side of m_splitter
-@@ -202,7 +210,43 @@ QWidget *DolphinNavigatorsWidgetAction::createNavigatorWidget(Side side) const
+@@ -203,7 +211,43 @@ QWidget *DolphinNavigatorsWidgetAction::createNavigatorWidget(Side side) const
          layout->addWidget(leadingSpacing);
      }
      auto urlNavigator = new DolphinUrlNavigator(navigatorWidget);
@@ -736,10 +736,10 @@ index 40fb930..075863b 100644
              }
          }
 diff --git a/src/dolphintabpage.cpp b/src/dolphintabpage.cpp
-index 6d6473d..029084b 100644
+index 3ab6657..84bff1c 100644
 --- a/src/dolphintabpage.cpp
 +++ b/src/dolphintabpage.cpp
-@@ -322,8 +322,11 @@ QByteArray DolphinTabPage::saveState() const
+@@ -310,8 +310,11 @@ QByteArray DolphinTabPage::saveState() const
      stream << m_splitter->saveState();
      stream << m_splitterLastPosition;
  
@@ -753,40 +753,12 @@ index 6d6473d..029084b 100644
      }
  
      return state;
-@@ -368,23 +371,11 @@ void DolphinTabPage::restoreState(const QByteArray &state)
-         m_secondaryViewContainer->view()->restoreState(stream);
-     }
- 
--    stream >> m_primaryViewActive;
--    // DolphinView::setActive(true) calls setFocus() then emits activated().
--    // activated() is connected to slotViewActivated() which toggles
--    // m_primaryViewActive — correct for user-initiated pane switches, but
--    // wrong here during session restore. Disconnect to prevent the spurious toggle.
--    disconnectViewActivatedSignals();
--    if (m_primaryViewActive) {
--        if (m_splitViewEnabled) {
--            m_secondaryViewContainer->setActive(false);
--        }
--        m_primaryViewContainer->setActive(true);
--    } else {
--        Q_ASSERT(m_splitViewEnabled);
--        m_primaryViewContainer->setActive(false);
--        m_secondaryViewContainer->setActive(true);
-+    bool primaryViewActive = true;
-+    stream >> primaryViewActive;
-+    if (isSplitViewEnabled && primaryViewActive != m_primaryViewActive) {
-+        switchActiveView();
-     }
--    connectViewActivatedSignals();
- 
-     QByteArray splitterState;
-     stream >> splitterState;
-@@ -398,6 +389,13 @@ void DolphinTabPage::restoreState(const QByteArray &state)
-         stream >> tabTitle;
-         setCustomLabel(tabTitle);
+@@ -410,6 +413,13 @@ void DolphinTabPage::restoreState(const QByteArray &state)
+             setCustomLabel(tabTitle);
+         }
      }
 +
-+    if (version == 3 && !stream.atEnd()) {
++    if (version >= 3 && !stream.atEnd()) {
 +        m_primaryViewContainer->view()->restoreTabViewMode(stream);
 +        if (isSplitViewEnabled) {
 +            m_secondaryViewContainer->view()->restoreTabViewMode(stream);
@@ -795,7 +767,7 @@ index 6d6473d..029084b 100644
  }
  
  void DolphinTabPage::setActive(bool active)
-@@ -422,7 +420,10 @@ void DolphinTabPage::setActive(bool active)
+@@ -428,7 +438,10 @@ void DolphinTabPage::setActive(bool active)
  
  void DolphinTabPage::setCustomLabel(const QString &label)
  {
@@ -807,16 +779,16 @@ index 6d6473d..029084b 100644
  }
  
  QString DolphinTabPage::customLabel() const
-@@ -569,6 +570,7 @@ DolphinViewContainer *DolphinTabPage::createViewContainer(const QUrl &url) const
- 
+@@ -556,6 +569,7 @@ void DolphinTabPage::connectToContainerView(DolphinViewContainer *container) con
+ {
      const DolphinView *view = container->view();
      connect(view, &DolphinView::activated, this, &DolphinTabPage::slotViewActivated);
 +    connect(view, &DolphinView::presentationChanged, this, &DolphinTabPage::stateChanged);
- 
      connect(view, &DolphinView::toggleActiveViewRequested, this, &DolphinTabPage::switchActiveView);
- 
+     connect(view, &DolphinView::redirection, this, &DolphinTabPage::slotViewUrlRedirection);
+ }
 diff --git a/src/dolphintabpage.h b/src/dolphintabpage.h
-index 421496c..b282a0b 100644
+index dbfbfc8..d9d7443 100644
 --- a/src/dolphintabpage.h
 +++ b/src/dolphintabpage.h
 @@ -155,6 +155,7 @@ public:
@@ -828,18 +800,18 @@ index 421496c..b282a0b 100644
  private Q_SLOTS:
      /**
 diff --git a/src/dolphintabwidget.cpp b/src/dolphintabwidget.cpp
-index 7fbf10b..b072708 100644
+index 46b3c8a..1471ca4 100644
 --- a/src/dolphintabwidget.cpp
 +++ b/src/dolphintabwidget.cpp
-@@ -99,6 +99,7 @@ void DolphinTabWidget::readProperties(const KConfigGroup &group)
-         const QByteArray state = group.readEntry("Tab Data " % QString::number(i), QByteArray());
-         setCurrentIndex(i);
+@@ -146,6 +146,7 @@ void DolphinTabWidget::readProperties(const KConfigGroup &group)
+             state = group.readEntry("Tab Data " % QString::number(i), QByteArray());
+         }
          tabPageAt(i)->restoreState(state);
 +        updateTabName(i);
      }
  
-     const int index = group.readEntry("Active Tab Index", 0);
-@@ -190,6 +191,7 @@ DolphinTabPage *DolphinTabWidget::openNewTab(const QUrl &primaryUrl, const QUrl
+     DolphinTabBar *bar = static_cast<DolphinTabBar *>(tabBar());
+@@ -249,6 +250,7 @@ DolphinTabPage *DolphinTabWidget::openNewTab(const QUrl &primaryUrl, const QUrl
      tabPage->setActive(false);
      connect(tabPage, &DolphinTabPage::activeViewChanged, this, &DolphinTabWidget::activeViewChanged);
      connect(tabPage, &DolphinTabPage::activeViewUrlChanged, this, &DolphinTabWidget::tabUrlChanged);
@@ -847,7 +819,7 @@ index 7fbf10b..b072708 100644
      connect(tabPage->activeViewContainer(), &DolphinViewContainer::captionChanged, this, [this, tabPage]() {
          updateTabName(indexOf(tabPage));
      });
-@@ -349,6 +351,7 @@ void DolphinTabWidget::restoreClosedTab(const QByteArray &state)
+@@ -443,6 +445,7 @@ void DolphinTabWidget::restoreClosedTab(const QByteArray &state)
  {
      openNewActivatedTab();
      currentTabPage()->restoreState(state);
@@ -856,7 +828,7 @@ index 7fbf10b..b072708 100644
  
  void DolphinTabWidget::copyToInactiveSplitView()
 diff --git a/src/dolphintabwidget.h b/src/dolphintabwidget.h
-index 5d3e84c..8a34096 100644
+index edac345..9ab71d4 100644
 --- a/src/dolphintabwidget.h
 +++ b/src/dolphintabwidget.h
 @@ -99,6 +99,7 @@ Q_SIGNALS:
@@ -868,10 +840,10 @@ index 5d3e84c..8a34096 100644
      /**
       * Is emitted when a tab has been closed.
 diff --git a/src/dolphinui.rc b/src/dolphinui.rc
-index 395436d..daaf942 100644
+index f0f38dc..71a90cf 100644
 --- a/src/dolphinui.rc
 +++ b/src/dolphinui.rc
-@@ -66,6 +66,13 @@
+@@ -67,6 +67,13 @@
              </Menu>
          </Menu>
          <Menu name="go">
@@ -886,10 +858,10 @@ index 395436d..daaf942 100644
              <Action name="closed_tabs" />
          </Menu>
 diff --git a/src/dolphinuiforphones.rc b/src/dolphinuiforphones.rc
-index 3a9e89c..5e1bb13 100644
+index 32ce842..39d2118 100644
 --- a/src/dolphinuiforphones.rc
 +++ b/src/dolphinuiforphones.rc
-@@ -66,6 +66,8 @@
+@@ -67,6 +67,8 @@
              </Menu>
          </Menu>
          <Menu name="go">
@@ -899,10 +871,10 @@ index 3a9e89c..5e1bb13 100644
              <Action name="closed_tabs" />
          </Menu>
 diff --git a/src/dolphinviewcontainer.cpp b/src/dolphinviewcontainer.cpp
-index 2834d28..d724b94 100644
+index 8ee4f21..8b736b5 100644
 --- a/src/dolphinviewcontainer.cpp
 +++ b/src/dolphinviewcontainer.cpp
-@@ -26,11 +26,13 @@
+@@ -29,11 +29,13 @@
  #include <KApplicationTrader>
  #include <KFileItemActions>
  #include <KFilePlacesModel>
@@ -916,7 +888,7 @@ index 2834d28..d724b94 100644
  #include <KShell>
  #include <kio_version.h>
  
-@@ -606,6 +608,10 @@ QString DolphinViewContainer::caption() const
+@@ -716,6 +718,10 @@ QString DolphinViewContainer::caption() const
          return placesModel->text(url_index);
      }
  
@@ -927,7 +899,7 @@ index 2834d28..d724b94 100644
      if (!url().isLocalFile()) {
          QUrl adjustedUrl = url().adjusted(QUrl::StripTrailingSlash);
          QString caption;
-@@ -762,6 +768,20 @@ void DolphinViewContainer::slotItemActivated(const KFileItem &item)
+@@ -883,6 +889,20 @@ void DolphinViewContainer::slotItemActivated(const KFileItem &item)
      // results in an active view.
      m_view->setActive(true);
  
@@ -948,7 +920,7 @@ index 2834d28..d724b94 100644
      const QUrl &url = DolphinView::openItemAsFolderUrl(item, GeneralSettings::browseThroughArchives());
      if (!url.isEmpty()) {
          const auto modifiers = QGuiApplication::keyboardModifiers();
-@@ -836,13 +856,20 @@ void DolphinViewContainer::slotItemsActivated(const KFileItemList &items)
+@@ -957,6 +977,13 @@ void DolphinViewContainer::slotItemsActivated(const KFileItemList &items)
  {
      Q_ASSERT(items.count() >= 2);
  
@@ -962,15 +934,16 @@ index 2834d28..d724b94 100644
      KFileItemActions fileItemActions(this);
      fileItemActions.runPreferredApplications(items);
  }
+@@ -996,7 +1023,7 @@ void DolphinViewContainer::showItemInfo(const KFileItem &item)
+         m_hoveredItemStatJob->kill();
+     }
  
- void DolphinViewContainer::showItemInfo(const KFileItem &item)
- {
 -    if (item.isNull()) {
 +    if (item.isNull() || item.url().scheme() == QLatin1String("finderapps")) {
          m_statusBar->setHoveredItemText(QString());
-     } else {
-         m_statusBar->setHoveredItemText(item.getStatusBarInfo());
-diff --git a/src/finderappicons.h b/src/finderappicons.h
+         return;
+     }
+diff --git a/source/src/finderappicons.h b/src/finderappicons.h
 new file mode 100644
 index 0000000..a62909a
 --- /dev/null
@@ -1027,7 +1000,7 @@ index 0000000..a62909a
 +    return !preferred.isEmpty() && QIcon::hasThemeIcon(preferred) ? preferred : original;
 +}
 +}
-diff --git a/src/findersharingandtags.h b/src/findersharingandtags.h
+diff --git a/source/src/findersharingandtags.h b/src/findersharingandtags.h
 new file mode 100644
 index 0000000..d9f2e3b
 --- /dev/null
@@ -1220,7 +1193,7 @@ index 0000000..d9f2e3b
 +    });
 +}
 +}
-diff --git a/src/findertagcolors.h b/src/findertagcolors.h
+diff --git a/source/src/findertagcolors.h b/src/findertagcolors.h
 new file mode 100644
 index 0000000..0b10dca
 --- /dev/null
@@ -1276,7 +1249,7 @@ index 0000000..0b10dca
 +    painter->restore();
 +}
 +}
-diff --git a/src/finderwindowheader.h b/src/finderwindowheader.h
+diff --git a/source/src/finderwindowheader.h b/src/finderwindowheader.h
 new file mode 100644
 index 0000000..67ff99b
 --- /dev/null
@@ -1873,7 +1846,7 @@ index 0000000..67ff99b
 +};
 +}
 diff --git a/src/kitemviews/kfileitemlistview.cpp b/src/kitemviews/kfileitemlistview.cpp
-index 585a972..0ff95c5 100644
+index a681189..bf76205 100644
 --- a/src/kitemviews/kfileitemlistview.cpp
 +++ b/src/kitemviews/kfileitemlistview.cpp
 @@ -7,6 +7,7 @@
@@ -1895,7 +1868,7 @@ index 585a972..0ff95c5 100644
              QMimeDatabase mimeDb;
              iconName = mimeDb.mimeTypeForName(fileItem.mimetype()).genericIconName();
          }
-@@ -456,6 +457,8 @@ void KFileItemListView::applyRolesToModel()
+@@ -467,6 +468,8 @@ void KFileItemListView::applyRolesToModel()
      }
  
      fileItemModel->setRoles(roles);
@@ -1905,10 +1878,10 @@ index 585a972..0ff95c5 100644
  }
  
 diff --git a/src/kitemviews/kfileitemlistwidget.cpp b/src/kitemviews/kfileitemlistwidget.cpp
-index ccb1819..cd72356 100644
+index d2ef75d..c6e8a8f 100644
 --- a/src/kitemviews/kfileitemlistwidget.cpp
 +++ b/src/kitemviews/kfileitemlistwidget.cpp
-@@ -64,6 +64,9 @@ QString KFileItemListWidgetInformant::roleText(const QByteArray &role, const QHa
+@@ -64,6 +64,9 @@ QString KFileItemListWidgetInformant::roleText(const QByteArray &role, const Sma
      };
  
      if (role == "size") {
@@ -1919,19 +1892,19 @@ index ccb1819..cd72356 100644
              if (!roleValue.isNull() && roleValue != -1) {
                  // The item represents a directory.
 diff --git a/src/kitemviews/kfileitemmodel.cpp b/src/kitemviews/kfileitemmodel.cpp
-index 704d182..4e73b3a 100644
+index 7972fb7..e4042bb 100644
 --- a/src/kitemviews/kfileitemmodel.cpp
 +++ b/src/kitemviews/kfileitemmodel.cpp
-@@ -8,6 +8,8 @@
- 
+@@ -9,6 +9,8 @@
  #include "kfileitemmodel.h"
  
+ #include "config-dolphin.h"
 +#include "finderappicons.h"
 +
  #include "dolphin_contentdisplaysettings.h"
  #include "dolphin_generalsettings.h"
  #include "dolphindebug.h"
-@@ -558,6 +560,12 @@ QMimeData *KFileItemModel::createMimeData(const KItemSet &indexes) const
+@@ -616,6 +618,12 @@ QMimeData *KFileItemModel::createMimeData(const KItemSet &indexes) const
      }
  
      KUrlMimeData::setUrls(urls, mostLocalUrls, data);
@@ -1944,7 +1917,7 @@ index 704d182..4e73b3a 100644
      return data;
  }
  
-@@ -2211,12 +2219,12 @@ QHash<QByteArray, QVariant> KFileItemModel::retrieveData(const KFileItem &item,
+@@ -2338,12 +2346,12 @@ SmallHash KFileItemModel::retrieveData(const KFileItem &item, const ItemData *pa
          data.insert(sharedValue("text"), item.text());
      }
  
@@ -1959,18 +1932,16 @@ index 704d182..4e73b3a 100644
          data.insert(sharedValue("size"), item.size());
      }
  
-@@ -2314,8 +2322,8 @@ QHash<QByteArray, QVariant> KFileItemModel::retrieveData(const KFileItem &item,
+@@ -2441,7 +2449,7 @@ SmallHash KFileItemModel::retrieveData(const KFileItem &item, const ItemData *pa
      }
  
      if (item.isMimeTypeKnown()) {
--        QString iconName = item.iconName();
--        if (!QIcon::hasThemeIcon(iconName)) {
-+        QString iconName = FinderApps::iconName(item);
-+        if (!QFileInfo(iconName).isAbsolute() && !QIcon::hasThemeIcon(iconName)) {
-             QMimeType mimeType = QMimeDatabase().mimeTypeForName(item.mimetype());
-             iconName = mimeType.genericIconName();
+-        const QString iconName = item.iconName();
++        const QString iconName = FinderApps::iconName(item);
+         if (!iconName.isEmpty()) {
+             data.insert(sharedValue("iconName"), iconName);
          }
-@@ -2466,6 +2474,9 @@ int KFileItemModel::sortRoleCompare(const ItemData *a, const ItemData *b, const
+@@ -2598,6 +2606,9 @@ int KFileItemModel::sortRoleCompare(const ItemData *a, const ItemData *b, const
          break;
  
      case SizeRole: {
@@ -1980,7 +1951,7 @@ index 704d182..4e73b3a 100644
          if (ContentDisplaySettings::directorySizeMode() == ContentDisplaySettings::EnumDirectorySizeMode::ContentCount && itemA.isDir()) {
              // folders first then
              // items A and B are folders thanks to lessThan checks
-@@ -2736,7 +2747,9 @@ QList<QPair<int, QVariant>> KFileItemModel::sizeRoleGroups() const
+@@ -2874,7 +2885,9 @@ QList<QPair<int, QVariant>> KFileItemModel::sizeRoleGroups() const
          const KFileItem &item = m_itemData.at(i)->item;
          KIO::filesize_t fileSize = !item.isNull() ? item.size() : ~0U;
          QString newGroupValue;
@@ -1992,7 +1963,7 @@ index 704d182..4e73b3a 100644
                  newGroupValue = i18nc("@title:group Size", "Folders");
              } else {
 diff --git a/src/kitemviews/kfileitemmodelrolesupdater.cpp b/src/kitemviews/kfileitemmodelrolesupdater.cpp
-index 6f86e1b..dfa8d1d 100644
+index 83a7592..ea8a56b 100644
 --- a/src/kitemviews/kfileitemmodelrolesupdater.cpp
 +++ b/src/kitemviews/kfileitemmodelrolesupdater.cpp
 @@ -6,13 +6,17 @@
@@ -2013,7 +1984,7 @@ index 6f86e1b..dfa8d1d 100644
  #include <KIO/ListJob>
  #include <KIO/PreviewJob>
  #include <KIconLoader>
-@@ -114,6 +118,7 @@ KFileItemModelRolesUpdater::KFileItemModelRolesUpdater(KFileItemModel *model, QO
+@@ -123,6 +127,7 @@ KFileItemModelRolesUpdater::KFileItemModelRolesUpdater(KFileItemModel *model, QO
      m_resolvableRoles.insert("size");
      m_resolvableRoles.insert("type");
      m_resolvableRoles.insert("isExpandable");
@@ -2021,7 +1992,7 @@ index 6f86e1b..dfa8d1d 100644
  #if HAVE_BALOO
      m_resolvableRoles += KBalooRolesProvider::instance().roles();
  #endif
-@@ -1239,8 +1244,9 @@ bool KFileItemModelRolesUpdater::applyResolvedRoles(int index, ResolveHint hint,
+@@ -1294,8 +1299,9 @@ bool KFileItemModelRolesUpdater::applyResolvedRoles(int index, ResolveHint hint,
              data = rolesData(item, index);
          }
  
@@ -2033,7 +2004,7 @@ index 6f86e1b..dfa8d1d 100644
          }
  
          if (m_clearPreviews) {
-@@ -1359,7 +1365,7 @@ QHash<QByteArray, QVariant> KFileItemModelRolesUpdater::rolesData(const KFileIte
+@@ -1425,7 +1431,7 @@ SmallHash KFileItemModelRolesUpdater::rolesData(const KFileItem &item, int index
          startDirectorySizeCounting(item, index);
      }
  
@@ -2042,7 +2013,7 @@ index 6f86e1b..dfa8d1d 100644
          // TODO KF6 use KFileItem::suffix 464722
          data.insert("extension", QFileInfo(item.name()).suffix());
      }
-@@ -1368,6 +1374,21 @@ QHash<QByteArray, QVariant> KFileItemModelRolesUpdater::rolesData(const KFileIte
+@@ -1434,6 +1440,21 @@ SmallHash KFileItemModelRolesUpdater::rolesData(const KFileItem &item, int index
          data.insert("type", item.mimeComment());
      }
  
@@ -2061,14 +2032,14 @@ index 6f86e1b..dfa8d1d 100644
 +        data.insert("finderTagColors", colors);
 +    }
 +
-     QStringList overlays = item.overlays();
-     for (KOverlayIconPlugin *it : std::as_const(m_overlayIconsPlugin)) {
-         overlays.append(it->getOverlays(item.url()));
+ #ifndef Q_OS_WIN
+     if (!m_sharesWatched && item.isDir() && !item.localPath().isEmpty()) {
+         m_sharesWatched = true;
 diff --git a/src/kitemviews/kitemlistcontroller.cpp b/src/kitemviews/kitemlistcontroller.cpp
-index b1927fc..b779188 100644
+index cb32935..f0e3b52 100644
 --- a/src/kitemviews/kitemlistcontroller.cpp
 +++ b/src/kitemviews/kitemlistcontroller.cpp
-@@ -239,6 +239,13 @@ bool KItemListController::keyPressEvent(QKeyEvent *event)
+@@ -253,6 +253,13 @@ bool KItemListController::keyPressEvent(QKeyEvent *event)
  {
      int index = m_selectionManager->currentItem();
      int key = event->key();
@@ -2082,7 +2053,7 @@ index b1927fc..b779188 100644
      const bool shiftPressed = event->modifiers() & Qt::ShiftModifier;
  
      const bool horizontalScrolling = m_view->scrollOrientation() == Qt::Horizontal;
-@@ -284,7 +291,7 @@ bool KItemListController::keyPressEvent(QKeyEvent *event)
+@@ -298,7 +305,7 @@ bool KItemListController::keyPressEvent(QKeyEvent *event)
      }
  
      const bool controlPressed = event->modifiers() & Qt::ControlModifier;
@@ -2092,10 +2063,10 @@ index b1927fc..b779188 100644
      }
      const bool navigationPressed = key == Qt::Key_Home || key == Qt::Key_End || key == Qt::Key_PageUp || key == Qt::Key_PageDown || key == Qt::Key_Up
 diff --git a/src/kitemviews/kitemlistview.cpp b/src/kitemviews/kitemlistview.cpp
-index 5ff1be1..a63fadd 100644
+index ce7a0f4..22af919 100644
 --- a/src/kitemviews/kitemlistview.cpp
 +++ b/src/kitemviews/kitemlistview.cpp
-@@ -696,8 +696,10 @@ void KItemListView::setHeaderVisible(bool visible)
+@@ -894,8 +894,10 @@ void KItemListView::setHeaderVisible(bool visible)
          QStyleOptionHeader option;
          const QSize headerSize = style()->sizeFromContents(QStyle::CT_HeaderSection, &option, QSize());
  
@@ -2107,7 +2078,7 @@ index 5ff1be1..a63fadd 100644
          m_headerWidget->setModel(m_model);
          m_headerWidget->setColumns(m_visibleRoles);
          m_headerWidget->setZValue(10.0); // always on top of the items
-@@ -710,7 +712,7 @@ void KItemListView::setHeaderVisible(bool visible)
+@@ -908,7 +910,7 @@ void KItemListView::setHeaderVisible(bool visible)
          connect(m_headerWidget, &KItemListHeaderWidget::columnHovered, this, &KItemListView::columnHovered);
          connect(m_headerWidget, &KItemListHeaderWidget::columnUnHovered, this, &KItemListView::columnUnHovered);
  
@@ -2117,7 +2088,7 @@ index 5ff1be1..a63fadd 100644
      } else if (!visible && m_headerWidget->isVisible()) {
          disconnect(m_headerWidget, &KItemListHeaderWidget::columnWidthChanged, this, &KItemListView::slotHeaderColumnWidthChanged);
 diff --git a/src/kitemviews/kstandarditemlistwidget.cpp b/src/kitemviews/kstandarditemlistwidget.cpp
-index ddd3fe0..7ddb164 100644
+index 55a4ca3..bd1fd11 100644
 --- a/src/kitemviews/kstandarditemlistwidget.cpp
 +++ b/src/kitemviews/kstandarditemlistwidget.cpp
 @@ -6,6 +6,8 @@
@@ -2129,7 +2100,7 @@ index ddd3fe0..7ddb164 100644
  #include "dolphin_contentdisplaysettings.h"
  #include "kfileitemlistview.h"
  #include "private/kfileitemclipboard.h"
-@@ -400,6 +402,12 @@ void KStandardItemListWidget::paint(QPainter *painter, const QStyleOptionGraphic
+@@ -402,6 +404,12 @@ void KStandardItemListWidget::paint(QPainter *painter, const QStyleOptionGraphic
          drawOverlays(painter);
      }
  
@@ -2143,10 +2114,10 @@ index ddd3fe0..7ddb164 100644
      painter->setPen(textColor(*widget));
      const TextInfo *textInfo = m_textInfo.value("text");
 diff --git a/src/kitemviews/private/kitemlistviewlayouter.cpp b/src/kitemviews/private/kitemlistviewlayouter.cpp
-index fdf5981..095d2a1 100644
+index 5704d70..b1235b5 100644
 --- a/src/kitemviews/private/kitemlistviewlayouter.cpp
 +++ b/src/kitemviews/private/kitemlistviewlayouter.cpp
-@@ -401,7 +401,8 @@ void KItemListViewLayouter::doLayout()
+@@ -446,7 +446,8 @@ void KItemListViewLayouter::doLayout()
      m_xPosInc = itemMargin.width();
  
      const int itemCount = m_model->count();
@@ -2156,7 +2127,7 @@ index fdf5981..095d2a1 100644
          // Apply the unused width equally to each column
          const qreal unusedWidth = widthForColumns - m_columnCount * m_columnWidth;
          if (unusedWidth > 0) {
-@@ -450,7 +451,7 @@ void KItemListViewLayouter::doLayout()
+@@ -495,7 +496,7 @@ void KItemListViewLayouter::doLayout()
      }
      m_rowOffsets.resize(numberOfRows);
  
@@ -2165,7 +2136,7 @@ index fdf5981..095d2a1 100644
      int row = 0;
  
      int index = 0;
-@@ -522,7 +523,8 @@ void KItemListViewLayouter::doLayout()
+@@ -591,7 +592,8 @@ void KItemListViewLayouter::doLayout()
              }
          }
  
@@ -2176,23 +2147,23 @@ index fdf5981..095d2a1 100644
      }
  
 diff --git a/src/main.cpp b/src/main.cpp
-index 3c89f98..e3e19e8 100644
+index 6768b6f..b042829 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
-@@ -93,7 +93,7 @@ int main(int argc, char **argv)
-     KLocalizedString::setApplicationDomain(dolphinTranslationDomain);
+@@ -130,7 +130,7 @@ int main(int argc, char **argv)
  
-     KAboutData aboutData(QStringLiteral("dolphin"),
--                         i18n("Dolphin"),
-+                         i18n("Finder"),
-                          QStringLiteral(DOLPHIN_VERSION_STRING),
-                          i18nc("@title", "File Manager"),
-                          KAboutLicense::GPL,
+     KAboutData aboutData(
+         QStringLiteral("dolphin"),
+-        i18n("Dolphin"),
++        i18n("Finder"),
+         QStringLiteral(DOLPHIN_VERSION_STRING),
+         i18nc("@title", "File Manager"),
+         KAboutLicense::GPL,
 diff --git a/src/panels/information/informationpanelcontent.cpp b/src/panels/information/informationpanelcontent.cpp
-index cdd98f5..45adeeb 100644
+index 90ff2ad..751d538 100644
 --- a/src/panels/information/informationpanelcontent.cpp
 +++ b/src/panels/information/informationpanelcontent.cpp
-@@ -36,6 +36,8 @@
+@@ -35,6 +35,8 @@
  #include "dolphin_informationpanelsettings.h"
  #include "mediawidget.h"
  #include "pixmapviewer.h"
@@ -2201,7 +2172,7 @@ index cdd98f5..45adeeb 100644
  
  InformationPanelContent::InformationPanelContent(QWidget *parent)
      : QWidget(parent)
-@@ -135,6 +137,10 @@ InformationPanelContent::InformationPanelContent(QWidget *parent)
+@@ -133,6 +135,10 @@ InformationPanelContent::InformationPanelContent(QWidget *parent)
      layout->addWidget(m_nameLabel);
      layout->addWidget(new KSeparator());
      layout->addWidget(m_configureLabel);
@@ -2212,7 +2183,7 @@ index cdd98f5..45adeeb 100644
      layout->addWidget(m_metaDataArea);
      layout->addWidget(m_configureButtons);
  
-@@ -203,7 +209,12 @@ void InformationPanelContent::refreshPreview()
+@@ -230,7 +236,12 @@ void InformationPanelContent::refreshPreview()
      if (InformationPanelSettings::previewsShown()) {
          const QUrl itemUrl = m_item.url();
          const bool isSearchUrl = itemUrl.scheme().contains(QLatin1String("search")) && m_item.localPath().isEmpty();
@@ -2226,7 +2197,7 @@ index cdd98f5..45adeeb 100644
              m_preview->show();
              m_mediaWidget->hide();
  
-@@ -270,6 +281,13 @@ void InformationPanelContent::configureShownProperties()
+@@ -297,6 +308,13 @@ void InformationPanelContent::configureShownProperties()
  
  void InformationPanelContent::refreshMetaData()
  {
@@ -2240,7 +2211,7 @@ index cdd98f5..45adeeb 100644
      m_metaDataWidget->setDateFormat(static_cast<Baloo::DateFormats>(InformationPanelSettings::dateFormat()));
      m_metaDataWidget->show();
      m_metaDataWidget->setItems(KFileItemList() << m_item);
-@@ -288,7 +306,12 @@ void InformationPanelContent::showItems(const KFileItemList &items)
+@@ -315,7 +333,12 @@ void InformationPanelContent::showItems(const KFileItemList &items)
      m_preview->setPixmap(QIcon::fromTheme(QStringLiteral("dialog-information")).pixmap(m_preview->height(), m_preview->width()));
      setNameLabelText(i18ncp("@label", "%1 item selected", "%1 items selected", items.count()));
  
@@ -2254,7 +2225,7 @@ index cdd98f5..45adeeb 100644
  
      m_mediaWidget->hide();
  
-@@ -355,7 +378,8 @@ bool InformationPanelContent::gestureEvent(QGestureEvent *event)
+@@ -399,7 +422,8 @@ bool InformationPanelContent::gestureEvent(QGestureEvent *event)
  void InformationPanelContent::showIcon(const KFileItem &item)
  {
      m_outdatedPreviewTimer->stop();
@@ -2265,10 +2236,10 @@ index cdd98f5..45adeeb 100644
      pixmap.setDevicePixelRatio(devicePixelRatioF());
      m_preview->setPixmap(pixmap);
 diff --git a/src/panels/information/informationpanelcontent.h b/src/panels/information/informationpanelcontent.h
-index e305edd..19c8734 100644
+index e2de20b..841270c 100644
 --- a/src/panels/information/informationpanelcontent.h
 +++ b/src/panels/information/informationpanelcontent.h
-@@ -148,6 +148,7 @@ private:
+@@ -158,6 +158,7 @@ private:
      PixmapViewer *m_preview;
      MediaWidget *m_mediaWidget;
      QTextEdit *m_nameLabel;
@@ -2277,10 +2248,10 @@ index e305edd..19c8734 100644
      QScrollArea *m_metaDataArea;
      QLabel *m_configureLabel;
 diff --git a/src/views/dolphinitemlistview.cpp b/src/views/dolphinitemlistview.cpp
-index 937733b..54cd98d 100644
+index fddec62..97901b0 100644
 --- a/src/views/dolphinitemlistview.cpp
 +++ b/src/views/dolphinitemlistview.cpp
-@@ -31,6 +31,14 @@ DolphinItemListView::~DolphinItemListView()
+@@ -32,6 +32,14 @@ DolphinItemListView::~DolphinItemListView()
      writeSettings();
  }
  
@@ -2295,7 +2266,7 @@ index 937733b..54cd98d 100644
  void DolphinItemListView::setZoomLevel(int level)
  {
      if (level < ZoomLevelInfo::minimumLevel()) {
-@@ -140,7 +148,7 @@ bool DolphinItemListView::itemLayoutHighlightEntireRow(ItemLayout layout) const
+@@ -160,7 +168,7 @@ bool DolphinItemListView::itemLayoutHighlightEntireRow(ItemLayout layout) const
  
  bool DolphinItemListView::itemLayoutSupportsItemExpanding(ItemLayout layout) const
  {
@@ -2304,7 +2275,7 @@ index 937733b..54cd98d 100644
  }
  
  void DolphinItemListView::onItemLayoutChanged(ItemLayout current, ItemLayout previous)
-@@ -192,11 +200,14 @@ void DolphinItemListView::updateGridSize()
+@@ -212,11 +220,14 @@ void DolphinItemListView::updateGridSize()
      // The cached size is the per-folder zoom, shared by every view mode, so the fallback below must
      // not be stored: it would reach the other modes as though the folder carried it.
      const int cachedSize = previewsShown() ? m_previewSize : m_iconSize;
@@ -2322,7 +2293,7 @@ index 937733b..54cd98d 100644
      int horizontalMargin = 0;
      int verticalMargin = 0;
  
-@@ -206,6 +217,7 @@ void DolphinItemListView::updateGridSize()
+@@ -226,6 +237,7 @@ void DolphinItemListView::updateGridSize()
      int maxTextLines = 0;
      int maxTextWidth = 0;
  
@@ -2330,7 +2301,7 @@ index 937733b..54cd98d 100644
      switch (itemLayout()) {
      case KFileItemListView::IconsLayout: {
          // an exponential factor based on zoom, 0 -> 1, 4 -> 1.36 8 -> ~1.85, 16 -> 3.4
-@@ -214,7 +226,10 @@ void DolphinItemListView::updateGridSize()
+@@ -234,7 +246,10 @@ void DolphinItemListView::updateGridSize()
          // by each pixel the font gets larger the factor increases by 1/9
          auto fontFactor = option.fontMetrics.averageCharWidth() / 9.0;
          // 48 is chosen as the magic number here to give more room for the text to be readable
@@ -2342,12 +2313,15 @@ index 937733b..54cd98d 100644
  
          if (itemWidth < iconSize + padding * 2 * zoomFactor) {
              itemWidth = iconSize + padding * 2 * zoomFactor;
-@@ -223,8 +238,16 @@ void DolphinItemListView::updateGridSize()
+@@ -242,10 +257,17 @@ void DolphinItemListView::updateGridSize()
+ 
          itemHeight = padding * 3 + iconSize + option.fontMetrics.lineSpacing();
  
-         const auto margin = style()->pixelMetric(QStyle::PM_SizeGripSize);
+-        // Compact spacing keeps the room for the names and narrows the gap between items.
+-        const auto margin = IconsModeSettings::compactSpacing() ? padding * 2 : style()->pixelMetric(QStyle::PM_SizeGripSize);
 -        horizontalMargin = margin;
 -        verticalMargin = margin;
++        const auto margin = style()->pixelMetric(QStyle::PM_SizeGripSize);
 +        horizontalMargin = textWidthIndex == 1 ? qMax(4, margin - 2) : margin;
 +        verticalMargin = margin + (textWidthIndex == 1 ? qRound(iconSize / 6.0) : 0);
 +        // SF Pro's averageCharWidth can exceed twice the width of typical labels.
@@ -2361,7 +2335,7 @@ index 937733b..54cd98d 100644
          maxTextLines = IconsModeSettings::maximumTextLines();
          break;
      }
-@@ -244,7 +267,7 @@ void DolphinItemListView::updateGridSize()
+@@ -265,7 +287,7 @@ void DolphinItemListView::updateGridSize()
      }
      case KFileItemListView::DetailsLayout: {
          itemWidth = -1;
@@ -2370,7 +2344,7 @@ index 937733b..54cd98d 100644
          break;
      }
      default:
-@@ -255,6 +278,7 @@ void DolphinItemListView::updateGridSize()
+@@ -276,6 +298,7 @@ void DolphinItemListView::updateGridSize()
      }
  
      // Apply the calculated values
@@ -2379,10 +2353,10 @@ index 937733b..54cd98d 100644
      option.horizontalMargin = horizontalMargin;
      option.verticalMargin = verticalMargin;
 diff --git a/src/views/dolphinitemlistview.h b/src/views/dolphinitemlistview.h
-index 7ac7a4f..df0e2ee 100644
+index 08fbb1f..bef2c76 100644
 --- a/src/views/dolphinitemlistview.h
 +++ b/src/views/dolphinitemlistview.h
-@@ -27,6 +27,8 @@ public:
+@@ -30,6 +30,8 @@ public:
      explicit DolphinItemListView(QGraphicsWidget *parent = nullptr);
      ~DolphinItemListView() override;
  
@@ -2391,7 +2365,7 @@ index 7ac7a4f..df0e2ee 100644
      void setZoomLevel(int level);
      int zoomLevel() const;
  
-@@ -61,6 +63,7 @@ private:
+@@ -76,6 +78,7 @@ private:
      SelectionTogglesEnabled m_selectionTogglesEnabled = FollowSetting;
  
  private:
@@ -2400,7 +2374,7 @@ index 7ac7a4f..df0e2ee 100644
      int m_previewSize = 0;
      int m_iconSize = 0;
 diff --git a/src/views/dolphinview.cpp b/src/views/dolphinview.cpp
-index d61858f..e116250 100644
+index a034adf..49abdd5 100644
 --- a/src/views/dolphinview.cpp
 +++ b/src/views/dolphinview.cpp
 @@ -12,6 +12,8 @@
@@ -2412,7 +2386,7 @@ index d61858f..e116250 100644
  #ifndef QT_NO_ACCESSIBILITY
  #include "kitemviews/accessibility/kitemlistviewaccessible.h"
  #endif
-@@ -38,6 +40,7 @@
+@@ -37,6 +39,7 @@
  #include <KFileItemListProperties>
  #include <KFilePlacesView>
  #include <KFormat>
@@ -2420,7 +2394,7 @@ index d61858f..e116250 100644
  #include <KIO/CopyJob>
  #include <KIO/DeleteOrTrashJob>
  #include <KIO/DropJob>
-@@ -67,10 +70,14 @@
+@@ -76,10 +79,14 @@
  #include <QGraphicsOpacityEffect>
  #include <QGraphicsSceneDragDropEvent>
  #include <QLabel>
@@ -2435,7 +2409,7 @@ index d61858f..e116250 100644
  #include <QSize>
  #include <QTimer>
  #include <QToolTip>
-@@ -300,7 +307,7 @@ void DolphinView::setActive(bool active)
+@@ -315,7 +322,7 @@ void DolphinView::setActive(bool active)
      updatePalette();
  
      if (active) {
@@ -2444,7 +2418,7 @@ index d61858f..e116250 100644
          Q_EMIT activated();
      }
  }
-@@ -310,6 +317,380 @@ bool DolphinView::isActive() const
+@@ -325,6 +332,380 @@ bool DolphinView::isActive() const
      return m_active;
  }
  
@@ -2825,7 +2799,7 @@ index d61858f..e116250 100644
  void DolphinView::setViewMode(Mode mode)
  {
      if (mode != m_mode) {
-@@ -333,6 +714,31 @@ DolphinView::Mode DolphinView::viewMode() const
+@@ -347,6 +728,31 @@ DolphinView::Mode DolphinView::viewMode() const
      return m_mode;
  }
  
@@ -2857,7 +2831,7 @@ index d61858f..e116250 100644
  void DolphinView::setSelectionModeEnabled(const bool enabled)
  {
      if (enabled) {
-@@ -450,6 +856,15 @@ int DolphinView::itemsCount() const
+@@ -470,6 +876,15 @@ int DolphinView::itemsCount() const
  
  KFileItemList DolphinView::selectedItems() const
  {
@@ -2870,10 +2844,10 @@ index d61858f..e116250 100644
 +        }
 +        return items;
 +    }
-     const KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
+     auto *selectionManager = activeSelectionManager();
+     auto *model = activeModel();
  
-     KFileItemList selectedItems;
-@@ -463,6 +878,10 @@ KFileItemList DolphinView::selectedItems() const
+@@ -484,6 +899,10 @@ KFileItemList DolphinView::selectedItems() const
  
  std::optional<KFileItem> DolphinView::firstSelectedItem() const
  {
@@ -2881,20 +2855,20 @@ index d61858f..e116250 100644
 +        const auto urls = columns->selectedUrls();
 +        return urls.size() == 1 ? std::optional{KFileItem(urls.first())} : std::nullopt;
 +    }
-     const KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
+     auto *selectionManager = activeSelectionManager();
      if (selectionManager->selectedItems().count() == 1) {
-         return {m_model->fileItem(selectionManager->selectedItems().first())};
-@@ -472,6 +891,9 @@ std::optional<KFileItem> DolphinView::firstSelectedItem() const
+         return {activeModel()->fileItem(selectionManager->selectedItems().first())};
+@@ -493,6 +912,9 @@ std::optional<KFileItem> DolphinView::firstSelectedItem() const
  
  int DolphinView::selectedItemsCount() const
  {
 +    if (auto *columns = finderColumns(this); columns && !columns->isHidden()) {
 +        return columns->selectedUrls().size();
 +    }
-     const KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
-     return selectionManager->selectedItems().count();
+     return activeSelectionManager()->selectedItems().count();
  }
-@@ -490,6 +912,10 @@ void DolphinView::markUrlAsCurrent(const QUrl &url)
+ 
+@@ -510,6 +932,10 @@ void DolphinView::markUrlAsCurrent(const QUrl &url)
  
  void DolphinView::selectItems(const QRegularExpression &regexp, bool enabled)
  {
@@ -2905,11 +2879,11 @@ index d61858f..e116250 100644
      const KItemListSelectionManager::SelectionMode mode = enabled ? KItemListSelectionManager::Select : KItemListSelectionManager::Deselect;
      KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
  
-@@ -729,7 +1155,17 @@ void DolphinView::requestStatusBarText()
+@@ -743,7 +1169,17 @@ void DolphinView::requestStatusBarText()
          m_statJobForStatusBarText->kill();
      }
  
--    if (m_container->controller()->selectionManager()->hasSelection()) {
+-    if (activeSelectionManager()->hasSelection()) {
 +    if (url().scheme() == QLatin1String("finderapps")) {
 +        const int selected = selectedItemsCount();
 +        const int total = itemsCount();
@@ -2924,7 +2898,7 @@ index d61858f..e116250 100644
          int folderCount = 0;
          int fileCount = 0;
          KIO::filesize_t totalFileSize = 0;
-@@ -813,6 +1249,10 @@ void DolphinView::setUrl(const QUrl &url)
+@@ -828,6 +1264,10 @@ void DolphinView::setUrl(const QUrl &url)
          return;
      }
  
@@ -2935,7 +2909,7 @@ index d61858f..e116250 100644
      clearSelection();
  
      m_url = url;
-@@ -828,24 +1268,37 @@ void DolphinView::setUrl(const QUrl &url)
+@@ -850,22 +1290,35 @@ void DolphinView::setUrl(const QUrl &url)
      m_model->clear();
      applyViewProperties();
      loadDirectory(url);
@@ -2950,8 +2924,7 @@ index d61858f..e116250 100644
 +        columns->selectMatching(QRegularExpression(), QItemSelectionModel::ClearAndSelect);
 +        return;
 +    }
-     KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
-     selectionManager->setSelected(0, m_model->count());
+     activeSelectionManager()->setSelected(0, activeModel()->count());
  }
  
  void DolphinView::invertSelection()
@@ -2960,8 +2933,7 @@ index d61858f..e116250 100644
 +        columns->selectMatching(QRegularExpression(), QItemSelectionModel::Toggle);
 +        return;
 +    }
-     KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
-     selectionManager->setSelected(0, m_model->count(), KItemListSelectionManager::Toggle);
+     activeSelectionManager()->setSelected(0, activeModel()->count(), KItemListSelectionManager::Toggle);
  }
  
  void DolphinView::clearSelection()
@@ -2972,17 +2944,17 @@ index d61858f..e116250 100644
 +    }
      m_selectJobCreatedItems = false;
      m_selectedUrls.clear();
-     m_container->controller()->selectionManager()->clearSelection();
-@@ -858,7 +1311,7 @@ void DolphinView::renameSelectedItems()
+     activeSelectionManager()->clearSelection();
+@@ -894,7 +1347,7 @@ void DolphinView::renameSelectedItems()
          return;
      }
  
 -    if (items.count() == 1 && GeneralSettings::renameInline()) {
 +    if (!folderColumnsVisible() && items.count() == 1 && GeneralSettings::renameInline()) {
-         const int index = m_model->index(items.first());
+         DolphinItemListView *view = activeItemListView();
+         const int index = activeModel()->index(items.first());
  
-         connect(
-@@ -1235,17 +1688,39 @@ void DolphinView::slotItemsActivated(const KItemSet &indexes)
+@@ -1291,17 +1744,39 @@ void DolphinView::slotItemsActivated(const KItemSet &indexes)
  {
      Q_ASSERT(indexes.count() >= 2);
  
@@ -3025,7 +2997,7 @@ index d61858f..e116250 100644
              KStandardGuiItem::cancel(),
              QStringLiteral("ConfirmOpenManyFolders"));
          if (answer != KMessageBox::PrimaryAction && answer != KMessageBox::Continue) {
-@@ -1254,10 +1729,9 @@ void DolphinView::slotItemsActivated(const KItemSet &indexes)
+@@ -1310,10 +1785,9 @@ void DolphinView::slotItemsActivated(const KItemSet &indexes)
      }
  
      KFileItemList items;
@@ -3038,7 +3010,7 @@ index d61858f..e116250 100644
          const QUrl &url = openItemAsFolderUrl(item);
  
          if (!url.isEmpty()) {
-@@ -2007,6 +2481,10 @@ void DolphinView::slotDirectoryRedirection(const QUrl &oldUrl, const QUrl &newUr
+@@ -2137,6 +2611,10 @@ void DolphinView::slotDirectoryRedirection(const QUrl &oldUrl, const QUrl &newUr
  
  void DolphinView::updateSelectionState()
  {
@@ -3047,10 +3019,10 @@ index d61858f..e116250 100644
 +        columns->selectUrls(m_selectedUrls);
 +    }
      if (!m_selectedUrls.isEmpty()) {
-         KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
+         KItemListSelectionManager *selectionManager = activeSelectionManager();
  
-@@ -2107,9 +2585,18 @@ void DolphinView::hideToolTip(const ToolTipManager::HideBehavior behavior)
-     }
+@@ -2242,9 +2720,18 @@ bool DolphinView::urlChangeLeavesTheSelectionBehind() const
+     return true;
  }
  
 +bool DolphinView::hasFileViewFocus() const
@@ -3069,17 +3041,17 @@ index d61858f..e116250 100644
  }
  
  void DolphinView::slotTwoClicksRenamingTimerTimeout()
-@@ -2431,7 +2918,8 @@ void DolphinView::applyViewProperties(const ViewProperties &props)
-     int zoomLevelChangeFrom = -1;
- 
-     const Mode mode = props.viewMode();
+@@ -2617,7 +3104,8 @@ void DolphinView::applyViewProperties(const ViewProperties &props)
+         // draw is not taken.
+         mode = m_canDisplayColumns ? ColumnsView : IconsView;
+     }
 -    if (m_mode != mode) {
 +    const bool modeHasChanged = m_mode != mode;
 +    if (modeHasChanged) {
          const Mode previousMode = m_mode;
          m_mode = mode;
  
-@@ -2553,6 +3041,9 @@ void DolphinView::applyViewProperties(const ViewProperties &props)
+@@ -2740,6 +3228,9 @@ void DolphinView::applyViewProperties(const ViewProperties &props)
  
      m_view->endTransaction();
  
@@ -3089,7 +3061,7 @@ index d61858f..e116250 100644
      Q_EMIT viewSettingsChanged(props.isDefaults());
  }
  
-@@ -2692,6 +3183,12 @@ QList<QUrl> DolphinView::simplifiedSelectedUrls() const
+@@ -2886,6 +3377,12 @@ QList<QUrl> DolphinView::simplifiedSelectedUrls() const
  
  QMimeData *DolphinView::selectionMimeData() const
  {
@@ -3099,21 +3071,18 @@ index d61858f..e116250 100644
 +        KUrlMimeData::setUrls(urls, urls, mime);
 +        return mime;
 +    }
-     const KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
-     const KItemSet selectedIndexes = selectionManager->selectedItems();
- 
-@@ -2823,6 +3320,7 @@ void DolphinView::updatePlaceholderLabel()
+     const KItemSet selectedIndexes = activeSelectionManager()->selectedItems();
+     return activeModel()->createMimeData(selectedIndexes);
+ }
+@@ -3097,13 +3594,15 @@ void DolphinView::updatePlaceholderLabel()
          return;
      }
  
 +    bool showPlaceholder = true;
      if (m_loadingState == LoadingState::Canceled) {
          m_placeholderLabel->setText(i18n("Loading canceled"));
-     } else if (!nameFilter().isEmpty()) {
-@@ -2859,9 +3357,10 @@ void DolphinView::updatePlaceholderLabel()
-         m_placeholderLabel->setText(i18n("No Bluetooth devices found"));
      } else {
-         m_placeholderLabel->setText(i18n("Folder is empty"));
+         m_placeholderLabel->setText(emptyFolderText(m_url, nameFilter()));
 +        showPlaceholder = !galleryVisible();
      }
  
@@ -3123,13 +3092,13 @@ index d61858f..e116250 100644
      if (QAccessible::isActive()) {
          static_cast<KItemListViewAccessible *>(QAccessible::queryAccessibleInterface(m_view))->announceNewlyLoadedLocation(m_placeholderLabel->text());
 diff --git a/src/views/dolphinview.h b/src/views/dolphinview.h
-index 91cc30b..560fcdc 100644
+index 149dc05..f0d5ff4 100644
 --- a/src/views/dolphinview.h
 +++ b/src/views/dolphinview.h
-@@ -110,7 +110,13 @@ public:
-      * changed view mode will be stored automatically.
-      */
-     void setViewMode(Mode mode);
+@@ -115,7 +115,13 @@ public:
+     virtual void setActive(bool active);
+     bool isActive() const;
+ 
 +    bool galleryVisible() const;
 +    void setGalleryVisible(bool visible);
 +    bool folderColumnsVisible() const;
@@ -3140,17 +3109,17 @@ index 91cc30b..560fcdc 100644
  
      /**
       * Enables or disables a mode for quick and easy selection of items.
-@@ -389,6 +395,9 @@ public:
-      * See BUG 465489
-      */
-     bool handleSpaceAsNormalKey() const;
+@@ -411,6 +417,9 @@ public:
+ 
+     /// Whether a change of url leaves the selection behind, which ends selection mode.
+     virtual bool urlChangeLeavesTheSelectionBehind() const;
 +    bool hasFileViewFocus() const;
 +    void openSelectedItems();
 +    void openItems(const KFileItemList &selection);
  
      /** Activates the view if the item list container gets focus. */
      bool eventFilter(QObject *watched, QEvent *event) override;
-@@ -572,6 +581,7 @@ Q_SIGNALS:
+@@ -594,6 +603,7 @@ Q_SIGNALS:
       * PreviewsView) has been changed.
       */
      void modeChanged(DolphinView::Mode current, DolphinView::Mode previous);
@@ -3158,7 +3127,7 @@ index 91cc30b..560fcdc 100644
  
      /** Is emitted if the 'show preview' property has been changed. */
      void previewsShownChanged(bool shown);
-@@ -930,6 +940,8 @@ private Q_SLOTS:
+@@ -1047,6 +1057,8 @@ private Q_SLOTS:
      void onDirectoryLoadingCompletedAfterJob();
  
  private:
@@ -3168,10 +3137,10 @@ index 91cc30b..560fcdc 100644
  
      /**
 diff --git a/src/views/dolphinviewactionhandler.cpp b/src/views/dolphinviewactionhandler.cpp
-index 6fd5d6b..3994f08 100644
+index 2ca11d7..a018991 100644
 --- a/src/views/dolphinviewactionhandler.cpp
 +++ b/src/views/dolphinviewactionhandler.cpp
-@@ -51,8 +51,15 @@ void DolphinViewActionHandler::setCurrentView(DolphinView *view)
+@@ -48,8 +48,15 @@ void DolphinViewActionHandler::setCurrentView(DolphinView *view)
      }
  
      m_currentView = view;
@@ -3189,7 +3158,7 @@ index 6fd5d6b..3994f08 100644
      connect(view, &DolphinView::previewsShownChanged, this, &DolphinViewActionHandler::slotPreviewsShownChanged);
      connect(view, &DolphinView::sortOrderChanged, this, &DolphinViewActionHandler::slotSortOrderChanged);
      connect(view, &DolphinView::sortFoldersFirstChanged, this, &DolphinViewActionHandler::slotSortFoldersFirstChanged);
-@@ -80,6 +87,26 @@ DolphinView *DolphinViewActionHandler::currentView()
+@@ -78,6 +85,26 @@ DolphinView *DolphinViewActionHandler::currentView()
  
  void DolphinViewActionHandler::createActions(SelectionMode::ActionTextHelper *actionTextHelper)
  {
@@ -3216,7 +3185,7 @@ index 6fd5d6b..3994f08 100644
      // This action doesn't appear in the GUI, it's for the shortcut only.
      // KNewFileMenu takes care of the GUI stuff.
      QAction *newDirAction = m_actionCollection->addAction(QStringLiteral("create_dir"));
-@@ -513,6 +540,10 @@ QActionGroup *DolphinViewActionHandler::createFileItemRolesActionGroup(const QSt
+@@ -515,6 +542,10 @@ QActionGroup *DolphinViewActionHandler::createFileItemRolesActionGroup(const QSt
  
  void DolphinViewActionHandler::slotViewModeActionTriggered(QAction *action)
  {
@@ -3225,9 +3194,9 @@ index 6fd5d6b..3994f08 100644
 +    m_actionCollection->action(QStringLiteral("finder_gallery"))->setChecked(false);
 +    m_actionCollection->action(QStringLiteral("folder_columns"))->setChecked(false);
      const DolphinView::Mode mode = action->data().value<DolphinView::Mode>();
-     m_currentView->setViewMode(mode);
+     Q_EMIT viewModeChangeRequested(mode);
  
-@@ -593,9 +624,13 @@ KActionCollection *DolphinViewActionHandler::actionCollection()
+@@ -617,9 +648,13 @@ void DolphinViewActionHandler::updateIndexerRoleActions()
  
  void DolphinViewActionHandler::updateViewActions()
  {
@@ -3242,7 +3211,7 @@ index 6fd5d6b..3994f08 100644
  
          QAction *viewModeMenu = m_actionCollection->action(QStringLiteral("view_mode"));
          viewModeMenu->setIcon(viewModeAction->icon());
-@@ -800,7 +835,7 @@ KToggleAction *DolphinViewActionHandler::compactModeAction()
+@@ -826,7 +861,7 @@ KToggleAction *DolphinViewActionHandler::compactModeAction()
  KToggleAction *DolphinViewActionHandler::detailsModeAction()
  {
      KToggleAction *detailsView = m_actionCollection->add<KToggleAction>(QStringLiteral("details"));
@@ -3251,7 +3220,7 @@ index 6fd5d6b..3994f08 100644
      detailsView->setToolTip(i18nc("@info", "Details view mode"));
      m_actionCollection->setDefaultShortcut(detailsView, Qt::CTRL | Qt::Key_3);
      detailsView->setIcon(QIcon::fromTheme(QStringLiteral("view-list-tree")));
-diff --git a/src/views/findercolumnview.h b/src/views/findercolumnview.h
+diff --git a/source/src/views/findercolumnview.h b/src/views/findercolumnview.h
 new file mode 100644
 index 0000000..ff2e384
 --- /dev/null

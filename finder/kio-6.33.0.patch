@@ -1,0 +1,368 @@
+--- a/src/filewidgets/kfileplacesitem.cpp
++++ b/src/filewidgets/kfileplacesitem.cpp
+@@ -6,7 +6,9 @@
+ */
+ 
+ #include "kfileplacesitem_p.h"
+-
++#include <QUrlQuery>
++
++#include <QCoreApplication>
+ #include <QDateTime>
+ #include <QDir>
+ #include <QIcon>
+@@ -200,7 +202,11 @@
+             m_groupType = KFilePlacesModel::SearchForType;
+         } else if (protocol == QLatin1String("bluetooth") || protocol == QLatin1String("obexftp") || protocol == QLatin1String("kdeconnect")) {
+             m_groupType = KFilePlacesModel::DevicesType;
+-        } else if (protocol == QLatin1String("tags")) {
++        } else if (protocol == QLatin1String("tags")
++                   || (protocol == QLatin1String("smartfolders")
++                       && (bookmark.url().path() == QLatin1String("/tags")
++                           || (QUrlQuery(bookmark.url()).hasQueryItem(QStringLiteral("tag"))
++                               && !QUrlQuery(bookmark.url()).hasQueryItem(QStringLiteral("name")))))) {
+             m_groupType = KFilePlacesModel::TagsType;
+         } else if (protocol == QLatin1String("remote") || KProtocolInfo::protocolClass(protocol) != QLatin1String(":local")) {
+             m_groupType = KFilePlacesModel::RemoteType;
+@@ -214,6 +220,38 @@
+             m_groupType = KFilePlacesModel::RemoteType;
+         } else {
+             m_groupType = KFilePlacesModel::DevicesType;
++        }
++    }
++
++    if (QCoreApplication::applicationName() == QLatin1String("dolphin")) {
++        const QUrl url = bookmark.url();
++        if (m_groupType == KFilePlacesModel::RecentlySavedType && url == QUrl(QStringLiteral("recentlyused:/files"))) {
++            m_groupName.clear();
++            if (bookmark.text() == QLatin1String("Recent Files")) {
++                m_text = i18nc("@item Finder sidebar", "Recents");
++            }
++            return;
++        }
++
++        if (m_groupType == KFilePlacesModel::RemoteType || m_groupType == KFilePlacesModel::RemovableDevicesType
++            || m_groupType == KFilePlacesModel::RecentlySavedType || isTrash(bookmark)) {
++            m_groupType = KFilePlacesModel::DevicesType;
++        } else if (m_groupType == KFilePlacesModel::SearchForType) {
++            m_groupType = KFilePlacesModel::PlacesType;
++        }
++        if (url.scheme() == QLatin1String("applications")) {
++            m_groupType = KFilePlacesModel::PlacesType;
++        }
++        if (m_groupType == KFilePlacesModel::PlacesType) {
++            m_groupName = i18nc("@item Finder sidebar", "Favorites");
++            return;
++        }
++        if (m_groupType == KFilePlacesModel::DevicesType) {
++            m_groupName = i18nc("@item Finder sidebar", "Locations");
++            return;
++        }
++        if (m_groupType == KFilePlacesModel::TagsType && url.path() == QLatin1String("/tags") && bookmark.text() == QLatin1String("Tags")) {
++            m_text = i18nc("@item Finder sidebar", "All Tags");
+         }
+     }
+ 
+--- a/src/filewidgets/kfileplacesmodel.cpp
++++ b/src/filewidgets/kfileplacesmodel.cpp
+@@ -59,6 +59,9 @@
+     case KFilePlacesModel::SearchForType:
+         return QStringLiteral("GroupState-SearchFor-IsHidden");
+     case KFilePlacesModel::DevicesType:
++        if (QCoreApplication::applicationName() == QLatin1String("dolphin")) {
++            return QStringLiteral("FinderGroupState-Locations-IsHidden");
++        }
+         return QStringLiteral("GroupState-Devices-IsHidden");
+     case KFilePlacesModel::RemovableDevicesType:
+         return QStringLiteral("GroupState-RemovableDevices-IsHidden");
+@@ -966,9 +969,35 @@
+         }
+     }
+ 
+-    // return a sorted list based on groups
++    if (QCoreApplication::applicationName() == QLatin1String("dolphin")) {
++        // A tag created using the tagging dialog may already have a Finder-only
++        // shortcut. Prefer the user's shared bookmark as soon as it exists.
++        QSet<QUrl> sharedTags;
++        for (const auto *item : std::as_const(items)) {
++            const auto bk = item->bookmark();
++            if (item->groupType() == KFilePlacesModel::TagsType && bk.metaDataItem(QStringLiteral("OnlyInApp")).isEmpty()) {
++                sharedTags.insert(bk.url());
++            }
++        }
++        items.removeIf([&sharedTags](KFilePlacesItem *item) {
++            const auto bk = item->bookmark();
++            if (bk.metaDataItem(QStringLiteral("OnlyInApp")) == QLatin1String("dolphin") && sharedTags.contains(bk.url())) {
++                delete item;
++                return true;
++            }
++            return false;
++        });
++    }
++
++    // Return a stable order within each section so bookmarks stay draggable.
+     std::stable_sort(items.begin(), items.end(), [](KFilePlacesItem *itemA, KFilePlacesItem *itemB) {
+-        return (itemA->groupType() < itemB->groupType());
++        auto rank = [](KFilePlacesItem *item) {
++            if (QCoreApplication::applicationName() == QLatin1String("dolphin") && item->groupType() == KFilePlacesModel::RecentlySavedType) {
++                return -1;
++            }
++            return static_cast<int>(item->groupType());
++        };
++        return rank(itemA) < rank(itemB);
+     });
+ 
+     return items;
+@@ -976,37 +1005,16 @@
+ 
+ int KFilePlacesModelPrivate::findNearestPosition(int source, int target)
+ {
+-    const KFilePlacesItem *item = items.at(source);
+-    const KFilePlacesModel::GroupType groupType = item->groupType();
+-    int newTarget = qMin(target, items.count() - 1);
+-
+-    // moving inside the same group is ok
+-    if ((items.at(newTarget)->groupType() == groupType)) {
+-        return target;
+-    }
+-
+-    if (target > source) { // moving down, move it to the end of the group
+-        int groupFooter = source;
+-        while (items.at(groupFooter)->groupType() == groupType) {
+-            groupFooter++;
+-            // end of the list move it there
+-            if (groupFooter == items.count()) {
+-                break;
+-            }
+-        }
+-        target = groupFooter;
+-    } else { // moving up, move it to beginning of the group
+-        int groupHead = source;
+-        while (items.at(groupHead)->groupType() == groupType) {
+-            groupHead--;
+-            // beginning of the list move it there
+-            if (groupHead == 0) {
+-                break;
+-            }
+-        }
+-        target = groupHead;
+-    }
+-    return target;
++    const auto group = items.at(source)->groupType();
++    int first = source;
++    while (first > target && first > 0 && items.at(first - 1)->groupType() == group) {
++        --first;
++    }
++    int end = source + 1;
++    while (end < target && end < items.count() && items.at(end)->groupType() == group) {
++        ++end;
++    }
++    return std::clamp(target, first, end);
+ }
+ 
+ void KFilePlacesModelPrivate::reloadAndSignal()
+@@ -1307,44 +1315,24 @@
+ 
+ bool KFilePlacesModel::movePlace(int itemRow, int row)
+ {
+-    KBookmark afterBookmark;
+-
+-    if ((itemRow < 0) || (itemRow >= d->items.count())) {
++    if (itemRow < 0 || itemRow >= d->items.count() || row < -1) {
+         return false;
+     }
+ 
+-    if (row >= d->items.count()) {
+-        row = -1;
+-    }
+-
+-    if (row == -1) {
+-        // The dropped item is moved or added to the last position
+-
+-        KFilePlacesItem *lastItem = d->items.last();
+-        afterBookmark = lastItem->bookmark();
+-
+-    } else {
+-        // The dropped item is moved or added before position 'row', ie after position 'row-1'
+-
+-        if (row > 0) {
+-            KFilePlacesItem *afterItem = d->items[row - 1];
+-            afterBookmark = afterItem->bookmark();
+-        }
+-    }
+-
+-    KFilePlacesItem *item = d->items[itemRow];
+-    KBookmark bookmark = item->bookmark();
+-
+-    int destRow = row == -1 ? d->items.count() : row;
+-
+-    // avoid move item away from its group
+-    destRow = d->findNearestPosition(itemRow, destRow);
++    const KFilePlacesItem *item = d->items.at(itemRow);
++    const KBookmark bookmark = item->bookmark();
++    const int destRow = d->findNearestPosition(itemRow, row == -1 ? d->items.count() : row);
+ 
+     // The item is not moved when the drop indicator is on either item edge
+     if (itemRow == destRow || itemRow + 1 == destRow) {
+         return false;
+     }
+ 
++    // The bookmark file interleaves multiple groups. Insert next to a real
++    // neighbor from this group so a reload keeps the visible order.
++    const KBookmarkGroup group = d->bookmarkManager->root();
++    const KBookmark afterBookmark = destRow < itemRow ? group.previous(d->items.at(destRow)->bookmark())
++                                                      : d->items.at(destRow - 1)->bookmark();
+     beginMoveRows(QModelIndex(), itemRow, itemRow, QModelIndex(), destRow);
+     d->bookmarkManager->root().moveBookmark(bookmark, afterBookmark);
+     // Move item ourselves so that reloadBookmarks() does not consider
+--- a/src/filewidgets/kfileplacesview.cpp
++++ b/src/filewidgets/kfileplacesview.cpp
+@@ -28,6 +28,7 @@
+ #include <QTimeLine>
+ #include <QTimer>
+ #include <QToolTip>
++#include <QUrlQuery>
+ #include <QVariantAnimation>
+ #include <QWindow>
+ #include <kio/deleteortrashjob.h>
+@@ -90,6 +91,11 @@
+ 
+     int height = QApplication::style()->sizeFromContents(QStyle::CT_ItemViewItem, &hintOption, {}, option.widget).height();
+ 
++    if (m_view->inherits("PlacesPanel")) {
++        // Reserve a comfortable row while preserving bigger text and icon choices.
++        height = std::max(32, std::max(m_iconSize + 4, option.fontMetrics.height() + 10));
++    }
++
+     if (m_appearingItems.contains(index)) {
+         height *= m_appearingHeightScale;
+     } else if (m_disappearingItems.contains(index)) {
+@@ -156,7 +162,22 @@
+ 
+     m_dragStarted = false;
+ 
+-    QApplication::style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &opt, painter);
++    const bool finder = m_view->inherits("PlacesPanel");
++    if (finder) {
++        if (opt.state & (QStyle::State_Selected | QStyle::State_MouseOver)) {
++            const bool selected = opt.state & QStyle::State_Selected;
++            QColor fill = selected ? opt.palette.highlight().color() : opt.palette.text().color();
++            fill.setAlphaF(selected ? 0.55 : 0.09);
++            painter->save();
++            painter->setRenderHint(QPainter::Antialiasing);
++            painter->setPen(Qt::NoPen);
++            painter->setBrush(fill);
++            painter->drawRoundedRect(opt.rect.adjusted(5, 1, -5, -1), 6.5, 6.5);
++            painter->restore();
++        }
++    } else {
++        QApplication::style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &opt, painter);
++    }
+ 
+     const auto accessibility = placesModel->deviceAccessibility(index);
+     const bool isBusy = (accessibility == KFilePlacesModel::SetupInProgress || accessibility == KFilePlacesModel::TeardownInProgress)
+@@ -170,7 +191,8 @@
+     }
+ 
+     bool isLTR = opt.direction == Qt::LeftToRight;
+-    const int iconAreaWidth = s_lateralMargin + m_iconSize;
++    const int leadingMargin = finder ? 11 : s_lateralMargin;
++    const int iconAreaWidth = leadingMargin + m_iconSize;
+     const int actionAreaWidth = !actionIcon.isNull() ? s_lateralMargin + actionIconSize() : s_lateralMargin;
+     QRect rectText((isLTR ? iconAreaWidth : actionAreaWidth) + s_lateralMargin,
+                    opt.rect.top(),
+@@ -187,9 +209,49 @@
+     QIcon::Mode mode = selectedAndActive ? QIcon::Selected : QIcon::Normal;
+     QIcon icon = index.model()->data(index, Qt::DecorationRole).value<QIcon>();
+     QPixmap pm = icon.pixmap(m_iconSize, m_iconSize, mode);
+-    QPoint point(isLTR ? opt.rect.left() + s_lateralMargin : opt.rect.right() - s_lateralMargin - m_iconSize,
++    QPoint point(isLTR ? opt.rect.left() + leadingMargin : opt.rect.right() - leadingMargin - m_iconSize,
+                  opt.rect.top() + (opt.rect.height() - m_iconSize) / 2);
+-    painter->drawPixmap(point, pm);
++    const QUrl url = finder ? placesModel->url(index) : QUrl();
++    QColor tagColor;
++    if (finder && placesModel->groupType(index) == KFilePlacesModel::TagsType) {
++        const QString tag = url.scheme() == QLatin1String("tags") ? url.fileName() : QUrlQuery(url).queryItemValue(QStringLiteral("tag"), QUrl::FullyDecoded);
++        static const QHash<QString, QColor> colors{
++            {QStringLiteral("red"), QColor(255, 69, 58)}, {QStringLiteral("orange"), QColor(255, 159, 10)},
++            {QStringLiteral("yellow"), QColor(255, 214, 10)}, {QStringLiteral("green"), QColor(48, 209, 88)},
++            {QStringLiteral("blue"), QColor(10, 132, 255)}, {QStringLiteral("purple"), QColor(191, 90, 242)},
++            {QStringLiteral("gray"), QColor(142, 142, 147)}, {QStringLiteral("grey"), QColor(142, 142, 147)},
++        };
++        tagColor = colors.value(tag.toLower());
++    }
++    const bool applications = url == QUrl(QStringLiteral("applications:/"));
++    if (tagColor.isValid() || applications || url == QUrl(QStringLiteral("recentlyused:/files"))) {
++        painter->save();
++        painter->setRenderHint(QPainter::Antialiasing);
++        const QPointF center(point.x() + m_iconSize / 2.0, point.y() + m_iconSize / 2.0);
++        painter->translate(center);
++        const qreal scale = m_iconSize / 22.0;
++        painter->scale(scale, scale);
++        if (tagColor.isValid()) {
++            painter->setBrush(tagColor);
++            painter->setPen(Qt::NoPen);
++            painter->drawEllipse(QPointF(), 5.5, 5.5);
++        } else {
++            painter->setBrush(Qt::NoBrush);
++            painter->setPen(QPen(opt.palette.text().color(), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
++            if (applications) {
++                painter->drawLine(QPointF(1.5, -7), QPointF(-6.5, 6.75));
++                painter->drawLine(QPointF(-1.5, -7), QPointF(6.5, 6.75));
++                painter->drawLine(QPointF(-8, 2.75), QPointF(8, 2.75));
++            } else {
++                painter->drawEllipse(QPointF(), 7.25, 7.25);
++                painter->drawLine(QPointF(0, -4.5), QPointF());
++                painter->drawLine(QPointF(), QPointF(-3.5, 0));
++            }
++        }
++        painter->restore();
++    } else {
++        painter->drawPixmap(point, pm);
++    }
+ 
+     if (!actionIcon.isNull()) {
+         const int iconSize = actionIconSize();
+@@ -677,7 +739,8 @@
+         : groupLabel;
+ 
+     QRect textRect(option.rect);
+-    textRect.setLeft(textRect.left() + 6);
++    const bool finder = m_view->inherits("PlacesPanel");
++    textRect.adjust(finder ? 12 : 6, 0, finder ? -12 : 0, 0);
+     /* Take spacing into account:
+        The spacing to the previous section compensates for the spacing to the first item.*/
+     textRect.setY(textRect.y() /* + qMax(2, m_view->spacing()) - qMax(2, m_view->spacing())*/);
+@@ -686,12 +749,20 @@
+     painter->save();
+ 
+     // based on dolphin colors
+-    const QColor c1 = textColor(option);
++    const QColor c1 = finder ? option.palette.color(QPalette::Active, QPalette::Text) : textColor(option);
+     const QColor c2 = baseColor(option);
+     QColor penColor = mixedColor(c1, c2, 60);
+ 
+     painter->setPen(penColor);
+-    painter->drawText(textRect, Qt::AlignLeft | Qt::AlignBottom, option.fontMetrics.elidedText(category, Qt::ElideRight, textRect.width()));
++    QFont font = option.font;
++    if (finder) {
++        if (font.pointSizeF() > 0) {
++            font.setPointSizeF(std::max(7.0, font.pointSizeF() - 1.25));
++        }
++        font.setWeight(QFont::DemiBold);
++        painter->setFont(font);
++    }
++    painter->drawText(textRect, Qt::AlignLeading | Qt::AlignBottom, QFontMetrics(font).elidedText(category, Qt::ElideRight, textRect.width()));
+     painter->restore();
+ }
+ 
+@@ -726,6 +797,9 @@
+ int KFilePlacesViewDelegate::sectionHeaderHeight(const QModelIndex &index) const
+ {
+     Q_UNUSED(index);
++    if (m_view->inherits("PlacesPanel")) {
++        return m_view->fontMetrics().height() + 10;
++    }
+     // Account for the spacing between header and item
+     const int spacing = (s_lateralMargin + m_view->spacing());
+     int height = m_view->fontMetrics().height() + spacing;

@@ -6,7 +6,7 @@ A macOS-inspired dock, window decorations, file manager and Firefox theme for KD
 | --- | --- | --- |
 | [Dock](dock) | Magnification, application groups, folder popups and launch feedback | Native plugin built and 18 tests passed |
 | [Desktop](desktop) | Rounded window decorations, glass region helper and KWin scripts | Both native plugins built and their two geometry tests passed |
-| [Finder](finder) | Dolphin toolbar, sidebar, columns, gallery and list changes | Patch applied to Dolphin 26.08.3 and reproduced the development source files |
+| [Finder](finder) | Dolphin toolbar, sidebar, columns, gallery and list changes | Verified cleanly against Dolphin 26.12.0 and KIO 6.33.0 (Plasma 6.8.4) |
 | [Firefox](firefox/chrome) | Standard toolbar, tab transitions, start page and Firefox View cards | Firefox 162 passed overview layout, search, switching, close and audio checks |
 
 ## Build and test
@@ -47,7 +47,7 @@ To undo the theme, quit Firefox, remove the copied directory from the test profi
 This beta excludes personal settings, wallpaper and icon packs, compiled plugins and the unfinished applications. A clean installation of the complete desktop has yet to be verified.
 
 - The Dock adapts [Dominik Lübben’s macOS Dock plasmoid](https://github.com/DomiLuebben/macOS-Dock-Plasmoid-Plasma-6/tree/60d011bd9b1004169e5e7c4b0ef0f7591b362756). Tahoe changes include magnification, launch feedback and layout. See [Dock license](dock/LICENSE) and package metadata.
-- The Finder patch modifies [KDE Dolphin](https://invent.kde.org/system/dolphin/-/tree/v26.08.3). Retain upstream copyright and license notices.
+- The Finder patch modifies [KDE Dolphin](https://invent.kde.org/system/dolphin/-/tree/v26.12.0) (with optional [KIO 6.33.0](https://invent.kde.org/frameworks/kio/-/tree/v6.33.0) companion patch). Retain upstream copyright and license notices.
 - Component license declarations are in their source headers and metadata. No blanket license is assigned to the repository.
 
 Independent community project. Apple, KDE and Mozilla do not sponsor this project.
