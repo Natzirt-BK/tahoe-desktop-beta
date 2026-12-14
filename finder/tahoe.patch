@@ -1,3 +1,104 @@
+diff --git a/.clang-format b/.clang-format
+new file mode 100644
+index 0000000..9b5ae0a
+--- /dev/null
++++ b/.clang-format
+@@ -0,0 +1,95 @@
++---
++# SPDX-FileCopyrightText: 2019 Christoph Cullmann <cullmann@kde.org>
++# SPDX-FileCopyrightText: 2019 Gernot Gebhard <gebhard@absint.com>
++#
++# SPDX-License-Identifier: MIT
++
++# This file got automatically created by ECM, do not edit
++# See https://clang.llvm.org/docs/ClangFormatStyleOptions.html for the config options
++# and https://community.kde.org/Policies/Frameworks_Coding_Style#Clang-format_automatic_code_formatting
++# for clang-format tips & tricks
++---
++Language: JavaScript
++DisableFormat: true
++---
++Language: Json
++DisableFormat: false
++IndentWidth: 4
++---
++
++# Style for C++
++Language: Cpp
++
++# base is WebKit coding style: https://webkit.org/code-style-guidelines/
++# below are only things set that diverge from this style!
++BasedOnStyle: WebKit
++
++# enforce C++11 (e.g. for std::vector<std::vector<lala>>
++Standard: Cpp11
++
++# 4 spaces indent
++TabWidth: 4
++
++# 2 * 80 wide lines
++ColumnLimit: 160
++
++# sort includes inside line separated groups
++SortIncludes: true
++
++# break before braces on function, namespace and class definitions.
++BreakBeforeBraces: Linux
++
++# CrlInstruction *a;
++PointerAlignment: Right
++
++# horizontally aligns arguments after an open bracket.
++AlignAfterOpenBracket: Align
++
++# don't move all parameters to new line
++AllowAllParametersOfDeclarationOnNextLine: false
++
++# no single line functions
++AllowShortFunctionsOnASingleLine: None
++
++# no single line enums
++AllowShortEnumsOnASingleLine: false
++
++# always break before you encounter multi line strings
++AlwaysBreakBeforeMultilineStrings: true
++
++# don't move arguments to own lines if they are not all on the same
++BinPackArguments: false
++
++# don't move parameters to own lines if they are not all on the same
++BinPackParameters: false
++
++# In case we have an if statement with multiple lines the operator should be at the beginning of the line
++# but we do not want to break assignments
++BreakBeforeBinaryOperators: NonAssignment
++
++# format C++11 braced lists like function calls
++Cpp11BracedListStyle: true
++
++# do not put a space before C++11 braced lists
++SpaceBeforeCpp11BracedList: false
++
++# remove empty lines
++KeepEmptyLinesAtTheStartOfBlocks: false
++
++# no namespace indentation to keep indent level low
++NamespaceIndentation: None
++
++# we use template< without space.
++SpaceAfterTemplateKeyword: false
++
++# Always break after template declaration
++AlwaysBreakTemplateDeclarations: true
++
++# macros for which the opening brace stays attached.
++ForEachMacros: [ foreach, Q_FOREACH, BOOST_FOREACH, forever, Q_FOREVER, QBENCHMARK, QBENCHMARK_ONCE , wl_resource_for_each, wl_resource_for_each_safe ]
++
++# keep lambda formatting multi-line if not empty
++AllowShortLambdasOnASingleLine: Empty
++
++# We do not want clang-format to put all arguments on a new line
++AllowAllArgumentsOnNextLine: false
 diff --git a/src/dbusinterface.cpp b/src/dbusinterface.cpp
 index 1854449..6021419 100644
 --- a/src/dbusinterface.cpp
@@ -80,7 +181,7 @@ index 6ed7831..e64570e 100644
      // This is updated live in DolphinMainWindow::slotSelectionChanged but there can
      // be situations where there are no selected items.
 diff --git a/src/dolphinmainwindow.cpp b/src/dolphinmainwindow.cpp
-index 3afac5b..a7cf2c0 100644
+index 3afac5b..316fe62 100644
 --- a/src/dolphinmainwindow.cpp
 +++ b/src/dolphinmainwindow.cpp
 @@ -1,3 +1,4 @@
@@ -128,7 +229,7 @@ index 3afac5b..a7cf2c0 100644
  #include <QtConcurrentRun>
  #include <dolphindebug.h>
  
-@@ -216,7 +226,278 @@ DolphinMainWindow::DolphinMainWindow()
+@@ -216,7 +226,283 @@ DolphinMainWindow::DolphinMainWindow()
      setupFileItemActions();
  
      const bool usePhoneUi{KRuntimePlatform::runtimePlatform().contains(QLatin1String("phone"))};
@@ -193,8 +294,13 @@ index 3afac5b..a7cf2c0 100644
 +                auto *dock = m_placesPanel->parentWidget();
 +                dock->setStyleSheet(QStringLiteral("QDockWidget#placesDock {background:%1;border:0;}").arg(surface.name()));
 +                dock->setContentsMargins(5, 0, 2, 5);
-+                m_placesPanel->setStyleSheet(QStringLiteral("KFilePlacesView {background:%1;border:0;"
-+                    "border-bottom-left-radius:16px;border-bottom-right-radius:16px;}").arg(sidebar));
++                m_placesPanel->setStyleSheet(QStringLiteral(
++                    "KFilePlacesView {background:%1;border:0;border-bottom-left-radius:16px;border-bottom-right-radius:16px;outline:0;}"
++                    "KFilePlacesView QScrollBar:vertical {background:transparent;width:10px;margin:6px 2px;}"
++                    "KFilePlacesView QScrollBar::handle:vertical {background:rgba(140,140,145,115);min-height:28px;border-radius:3px;}"
++                    "KFilePlacesView QScrollBar::handle:vertical:hover {background:rgba(160,160,168,160);}"
++                    "KFilePlacesView QScrollBar::add-line:vertical,KFilePlacesView QScrollBar::sub-line:vertical {height:0;border:none;background:none;}"
++                    "KFilePlacesView QScrollBar::add-page:vertical,KFilePlacesView QScrollBar::sub-page:vertical {background:transparent;}").arg(sidebar));
 +                setStyleSheet(QStringLiteral("QMainWindow::separator {background:%1;width:1px;height:1px;}").arg(surface.name()));
 +                main->setStyleSheet(QStringLiteral("QToolBar {background:%1;border:0;padding:0;margin:0;spacing:0;}").arg(surface.name()));
 +                frameTools->setStyleSheet(QStringLiteral("QToolBar {background:%1;border:0;padding:0;margin:0;spacing:0;}").arg(surface.name()));
@@ -407,7 +513,7 @@ index 3afac5b..a7cf2c0 100644
      stateChanged(QStringLiteral("new_file"));
  
      QClipboard *clipboard = QApplication::clipboard();
-@@ -279,6 +560,19 @@ DolphinMainWindow::DolphinMainWindow()
+@@ -279,6 +565,19 @@ DolphinMainWindow::DolphinMainWindow()
  
  DolphinMainWindow::~DolphinMainWindow()
  {
@@ -427,7 +533,7 @@ index 3afac5b..a7cf2c0 100644
      // This fixes a crash on Wayland when closing the mainwindow while another dialog is open.
      disconnect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &DolphinMainWindow::updatePasteAction);
  
-@@ -610,7 +904,10 @@ bool DolphinMainWindow::event(QEvent *event)
+@@ -610,7 +909,10 @@ bool DolphinMainWindow::event(QEvent *event)
  {
      if (event->type() == QEvent::ShortcutOverride) {
          const QKeyEvent *keyEvent = static_cast<QKeyEvent *>(event);
@@ -439,7 +545,7 @@ index 3afac5b..a7cf2c0 100644
              event->accept();
              return true;
          }
-@@ -805,6 +1102,7 @@ void DolphinMainWindow::setSessionAutoSaveEnabled(bool enable)
+@@ -805,6 +1107,7 @@ void DolphinMainWindow::setSessionAutoSaveEnabled(bool enable)
  
          connect(m_tabWidget, &DolphinTabWidget::urlChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
          connect(m_tabWidget, &DolphinTabWidget::tabCountChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
@@ -447,7 +553,7 @@ index 3afac5b..a7cf2c0 100644
          connect(m_tabWidget, &DolphinTabWidget::activeViewChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
          connect(m_tabWidget, &DolphinTabWidget::tabPinStateChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
      } else if (m_sessionSaveTimer) {
-@@ -1634,6 +1932,11 @@ void DolphinMainWindow::updateHamburgerMenu()
+@@ -1634,6 +1937,11 @@ void DolphinMainWindow::updateHamburgerMenu()
              && !toolbarActions.contains(ac->action(QStringLiteral("view_settings"))))) {
          menu->addAction(ac->action(QStringLiteral("view_mode")));
      }
@@ -459,7 +565,7 @@ index 3afac5b..a7cf2c0 100644
      if (!toolBar()->isVisible() || !toolbarActions.contains(ac->action(QStringLiteral("view_settings")))) {
          menu->addAction(ac->action(QStringLiteral("show_hidden_files")));
          menu->addAction(ac->action(QStringLiteral("sort")));
-@@ -1822,6 +2125,17 @@ void DolphinMainWindow::setupActions()
+@@ -1822,6 +2130,17 @@ void DolphinMainWindow::setupActions()
  {
      auto hamburgerMenuAction = KStandardAction::hamburgerMenu(nullptr, nullptr, actionCollection());
  
@@ -477,7 +583,7 @@ index 3afac5b..a7cf2c0 100644
      // setup 'File' menu
      m_newFileMenu = new DolphinNewFileMenu(nullptr, nullptr, this);
      actionCollection()->addAction(QStringLiteral("new_menu"), m_newFileMenu);
-@@ -2120,6 +2434,66 @@ void DolphinMainWindow::setupActions()
+@@ -2120,6 +2439,66 @@ void DolphinMainWindow::setupActions()
      actionCollection()->setDefaultShortcut(editableLocation, Qt::Key_F6);
      connect(editableLocation, &KToggleAction::triggered, this, &DolphinMainWindow::toggleEditLocation);
  
@@ -544,7 +650,7 @@ index 3afac5b..a7cf2c0 100644
      QAction *replaceLocation = actionCollection()->addAction(QStringLiteral("replace_location"));
      replaceLocation->setText(i18nc("@action:inmenu Navigation Bar", "Replace Location"));
      // i18n: "enter" is used both in the meaning of "writing" and "going to" a new location here.
-@@ -2209,6 +2583,36 @@ void DolphinMainWindow::setupActions()
+@@ -2209,6 +2588,36 @@ void DolphinMainWindow::setupActions()
                                      "has their own <filename>Home</filename> that contains their personal files, "
                                      "as well as hidden folders for their applications' data and configuration files."));
  
@@ -581,7 +687,7 @@ index 3afac5b..a7cf2c0 100644
      // setup 'Tools' menu
      QAction *compareFiles = actionCollection()->addAction(QStringLiteral("compare_files"));
      compareFiles->setText(i18nc("@action:inmenu Tools", "Compare Files"));
-@@ -2398,7 +2802,11 @@ void DolphinMainWindow::setupDockWidgets()
+@@ -2398,7 +2807,11 @@ void DolphinMainWindow::setupDockWidgets()
      InformationPanel *infoPanel = new InformationPanel(infoDock);
      infoPanel->setCustomContextMenuActions({lockLayoutAction});
      connect(infoPanel, &InformationPanel::urlActivated, this, &DolphinMainWindow::handleUrl);
@@ -594,7 +700,7 @@ index 3afac5b..a7cf2c0 100644
  
      createPanelAction(QIcon::fromTheme(QStringLiteral("documentinfo")), Qt::Key_F11, infoDock, QStringLiteral("show_information_panel"));
  
-@@ -2827,6 +3235,17 @@ void DolphinMainWindow::refreshViews()
+@@ -2827,6 +3240,17 @@ void DolphinMainWindow::refreshViews()
  
  void DolphinMainWindow::connectViewSignals(DolphinViewContainer *container)
  {
@@ -943,7 +1049,7 @@ index 8ee4f21..8b736b5 100644
          m_statusBar->setHoveredItemText(QString());
          return;
      }
-diff --git a/source/src/finderappicons.h b/src/finderappicons.h
+diff --git a/src/finderappicons.h b/src/finderappicons.h
 new file mode 100644
 index 0000000..a62909a
 --- /dev/null
@@ -1000,7 +1106,7 @@ index 0000000..a62909a
 +    return !preferred.isEmpty() && QIcon::hasThemeIcon(preferred) ? preferred : original;
 +}
 +}
-diff --git a/source/src/findersharingandtags.h b/src/findersharingandtags.h
+diff --git a/src/findersharingandtags.h b/src/findersharingandtags.h
 new file mode 100644
 index 0000000..d9f2e3b
 --- /dev/null
@@ -1193,7 +1299,7 @@ index 0000000..d9f2e3b
 +    });
 +}
 +}
-diff --git a/source/src/findertagcolors.h b/src/findertagcolors.h
+diff --git a/src/findertagcolors.h b/src/findertagcolors.h
 new file mode 100644
 index 0000000..0b10dca
 --- /dev/null
@@ -1249,7 +1355,7 @@ index 0000000..0b10dca
 +    painter->restore();
 +}
 +}
-diff --git a/source/src/finderwindowheader.h b/src/finderwindowheader.h
+diff --git a/src/finderwindowheader.h b/src/finderwindowheader.h
 new file mode 100644
 index 0000000..67ff99b
 --- /dev/null
@@ -2087,8 +2193,102 @@ index ce7a0f4..22af919 100644
          m_headerWidget->setVisible(true);
      } else if (!visible && m_headerWidget->isVisible()) {
          disconnect(m_headerWidget, &KItemListHeaderWidget::columnWidthChanged, this, &KItemListView::slotHeaderColumnWidthChanged);
+diff --git a/src/kitemviews/kitemlistwidget.cpp b/src/kitemviews/kitemlistwidget.cpp
+index 92ab175..671c7c8 100644
+--- a/src/kitemviews/kitemlistwidget.cpp
++++ b/src/kitemviews/kitemlistwidget.cpp
+@@ -106,20 +106,16 @@ void KItemListWidget::paint(QPainter *painter, const QStyleOptionGraphicsItem *o
+     Q_UNUSED(option)
+ 
+     if (m_alternateBackground) {
+-        QColor backgroundColor = m_styleOption.palette.color(QPalette::AlternateBase);
+-        if (!widget->hasFocus()) {
+-            QColor baseColor = m_styleOption.palette.color(QPalette::Base);
+-            if (baseColor.lightnessF() > 0.5) {
+-                // theme seems light
+-                backgroundColor = backgroundColor.lighter(101);
+-            } else {
+-                // theme seems dark
+-                backgroundColor = backgroundColor.darker(101);
+-            }
+-        }
+-
+-        const QRectF backgroundRect(0, 0, size().width(), size().height());
+-        painter->fillRect(backgroundRect, backgroundColor);
++        const QColor baseColor = m_styleOption.palette.color(QPalette::Base);
++        const bool dark = baseColor.lightnessF() < 0.5;
++        QColor backgroundColor = dark ? QColor(255, 255, 255, 9) : QColor(0, 0, 0, 8);
++        painter->save();
++        painter->setRenderHint(QPainter::Antialiasing);
++        painter->setPen(Qt::NoPen);
++        painter->setBrush(backgroundColor);
++        const QRectF backgroundRect(8, 0, qMax<qreal>(0, size().width() - 16), size().height());
++        painter->drawRoundedRect(backgroundRect, 6, 6);
++        painter->restore();
+     }
+ 
+     const QStyle::State selectedState(m_selected ? QStyle::State_Selected : QStyle::State(0));
+@@ -668,36 +664,37 @@ void KItemListWidget::drawItemStyleOption(QPainter *painter, QWidget *widget, QS
+         path.addRoundedRect(selectionRectFull().adjusted(adjustment, adjustment, -adjustment, -adjustment), roundness, roundness);
+         painter->fillPath(path, backgroundColor);
+ 
+-        // Focus decoration
+-        if (current) {
++        // Focus decoration: macOS Finder uses solid selection fills rather than dotted focus outlines.
++        if (current && m_selected) {
+             QColor focusColor{widget->palette().color(QPalette::Highlight)};
+-            // Set the pen color lighter or darker depending on background color
+             focusColor = m_styleOption.palette.color(QPalette::Base).lightnessF() > 0.5 ? focusColor.darker(110) : focusColor.lighter(110);
+-            focusColor.setAlphaF(m_selected || m_hovered ? 1.0 : 0.8);
++            focusColor.setAlphaF(0.9);
+             QPen pen{focusColor, penWidth};
+             pen.setCosmetic(true);
+             painter->strokePath(path, pen);
+         }
+     } else {
+-        if (neutralSelection) {
+-            viewItemOption.palette.setColor(QPalette::Inactive, QPalette::Highlight, neutralColor);
+-            viewItemOption.palette.setColor(QPalette::Inactive, QPalette::HighlightedText, m_styleOption.palette.color(QPalette::Text));
++        const bool dark = m_styleOption.palette.color(QPalette::Base).lightnessF() < 0.5;
++        QColor fill(Qt::transparent);
++        if (m_clickHighlighted) {
++            fill = widget->palette().color(QPalette::Highlight);
++        } else if (neutralSelection) {
++            fill = neutralColor;
++        } else if (m_selected) {
++            fill = widget->palette().color(QPalette::Highlight);
++            fill.setAlphaF(m_hovered ? 0.92 : 0.85);
++        } else if (m_hovered) {
++            fill = dark ? QColor(255, 255, 255, 16) : QColor(0, 0, 0, 14);
+         }
+-        style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &viewItemOption, painter, widget);
+-
+-        // Focus decoration
+-        if (current) {
+-            QStyleOptionFocusRect focusRectOption;
+-            initStyleOption(&focusRectOption);
+-            focusRectOption.state = QStyle::State_HasFocus;
+-            if (m_selected && widget->hasFocus()) {
+-                focusRectOption.state = QStyle::State_HasFocus | QStyle::State_Selected;
+-            }
+-            if (m_hovered) {
+-                focusRectOption.state |= QStyle::State_MouseOver;
++        if (fill.alpha() > 0) {
++            painter->setRenderHint(QPainter::Antialiasing);
++            painter->setPen(Qt::NoPen);
++            painter->setBrush(fill);
++            QRectF sel = selectionRectFull();
++            if (sel.width() >= size().width() - 4) {
++                sel = QRectF(8, sel.top() + 0.5, qMax<qreal>(0, size().width() - 16), qMax<qreal>(0, sel.height() - 1.0));
+             }
+-            focusRectOption.rect = viewItemOption.rect;
+-            style()->drawPrimitive(QStyle::PE_FrameFocusRect, &focusRectOption, painter, widget);
++            painter->drawRoundedRect(sel, 6, 6);
+         }
+     }
+     painter->restore();
 diff --git a/src/kitemviews/kstandarditemlistwidget.cpp b/src/kitemviews/kstandarditemlistwidget.cpp
-index 55a4ca3..bd1fd11 100644
+index 55a4ca3..6243629 100644
 --- a/src/kitemviews/kstandarditemlistwidget.cpp
 +++ b/src/kitemviews/kstandarditemlistwidget.cpp
 @@ -6,6 +6,8 @@
@@ -2113,6 +2313,202 @@ index 55a4ca3..bd1fd11 100644
      painter->setFont(m_customizedFont);
      painter->setPen(textColor(*widget));
      const TextInfo *textInfo = m_textInfo.value("text");
+@@ -1686,32 +1694,32 @@ void KStandardItemListWidget::drawPixmap(QPainter *painter, const QPixmap &pixma
+ 
+ void KStandardItemListWidget::drawSiblingsInformation(QPainter *painter)
+ {
++    if (!m_isExpandable) {
++        return;
++    }
+     const int siblingSize = size().height();
+     const int x = (m_expansionArea.left() + m_expansionArea.right() - siblingSize) / 2;
+-    QRect siblingRect(x, 0, siblingSize, siblingSize);
+-
+-    bool isItemSibling = true;
+-
+-    const QBitArray siblings = siblingsInformation();
+-    QStyleOption option;
+-    for (int i = siblings.count() - 1; i >= 0; --i) {
+-        option.rect = siblingRect;
+-        option.state = siblings.at(i) ? QStyle::State_Sibling : QStyle::State_None;
+-        if (isItemSibling) {
+-            option.state |= QStyle::State_Item;
+-            if (m_isExpandable) {
+-                option.state |= QStyle::State_Children;
+-            }
+-            if (data().value("isExpanded").toBool()) {
+-                option.state |= QStyle::State_Open;
+-            }
+-            isItemSibling = false;
+-        }
+-
+-        style()->drawPrimitive(QStyle::PE_IndicatorBranch, &option, painter);
++    const QRectF siblingRect(x, 0, siblingSize, siblingSize);
++    const bool expanded = data().value("isExpanded").toBool();
++    const bool rtl = layoutDirection() == Qt::RightToLeft;
++
++    painter->save();
++    painter->setRenderHint(QPainter::Antialiasing);
++    QColor ink = isSelected() ? styleOption().palette.color(QPalette::HighlightedText)
++                              : styleOption().palette.color(QPalette::Text);
++    ink.setAlphaF(isSelected() || expansionAreaHovered() ? 0.92 : 0.56);
++    painter->setPen(QPen(ink, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
++    painter->setBrush(Qt::NoBrush);
+ 
+-        siblingRect.translate(layoutDirection() == Qt::LeftToRight ? -siblingRect.width() : siblingRect.width(), 0);
++    const QPointF c = siblingRect.center();
++    if (expanded) {
++        painter->drawPolyline(QPolygonF{QPointF(c.x() - 3.5, c.y() - 1.5), QPointF(c.x(), c.y() + 2.2), QPointF(c.x() + 3.5, c.y() - 1.5)});
++    } else if (rtl) {
++        painter->drawPolyline(QPolygonF{QPointF(c.x() + 1.5, c.y() - 3.5), QPointF(c.x() - 2.2, c.y()), QPointF(c.x() + 1.5, c.y() + 3.5)});
++    } else {
++        painter->drawPolyline(QPolygonF{QPointF(c.x() - 1.5, c.y() - 3.5), QPointF(c.x() + 2.2, c.y()), QPointF(c.x() - 1.5, c.y() + 3.5)});
+     }
++    painter->restore();
+ }
+ 
+ QRectF KStandardItemListWidget::roleEditingRect(const QByteArray &role) const
+diff --git a/src/kitemviews/private/kitemlistheaderwidget.cpp b/src/kitemviews/private/kitemlistheaderwidget.cpp
+index f385e66..6261651 100644
+--- a/src/kitemviews/private/kitemlistheaderwidget.cpp
++++ b/src/kitemviews/private/kitemlistheaderwidget.cpp
+@@ -203,6 +203,11 @@ void KItemListHeaderWidget::paint(QPainter *painter, const QStyleOptionGraphicsI
+         return;
+     }
+ 
++    // Flat macOS Tahoe list header canvas + bottom hairline
++    const QColor baseColor = palette().color(QPalette::Base);
++    const bool dark = baseColor.lightnessF() < 0.5;
++    painter->fillRect(QRectF(0, 0, size().width(), size().height()), baseColor);
++
+     // Draw roles
+     painter->setFont(font());
+     painter->setPen(palette().text().color());
+@@ -217,6 +222,9 @@ void KItemListHeaderWidget::paint(QPainter *painter, const QStyleOptionGraphicsI
+         ++orderIndex;
+     }
+ 
++    painter->setPen(QPen(dark ? QColor(255, 255, 255, 22) : QColor(0, 0, 0, 22), 1));
++    painter->drawLine(QPointF(0, size().height() - 0.5), QPointF(size().width(), size().height() - 0.5));
++
+     if (!m_movingRole.pixmap.isNull()) {
+         painter->drawPixmap(m_movingRole.x, 0, m_movingRole.pixmap);
+     }
+@@ -441,68 +449,56 @@ void KItemListHeaderWidget::slotSortOrderChanged(Qt::SortOrder current, Qt::Sort
+ 
+ void KItemListHeaderWidget::paintRole(QPainter *painter, const QByteArray &role, const QRectF &rect, int orderIndex, QWidget *widget) const
+ {
+-    // The following code is based on the code from QHeaderView::paintSection().
+-    // SPDX-FileCopyrightText: 2011 Nokia Corporation and/or its subsidiary(-ies).
+-    QStyleOptionHeader option;
+-    option.section = orderIndex;
+-    option.state = QStyle::State_None | QStyle::State_Raised | QStyle::State_Horizontal;
+-    if (isEnabled()) {
+-        option.state |= QStyle::State_Enabled;
+-    }
+-    if (window() && window()->isActiveWindow()) {
+-        option.state |= QStyle::State_Active;
+-    }
+-    if (m_hoveredIndex == orderIndex) {
+-        option.state |= QStyle::State_MouseOver;
+-    }
+-    if (m_pressedRoleIndex == orderIndex) {
+-        option.state |= QStyle::State_Sunken;
+-    }
+-    if (m_model->sortRole() == role) {
+-        option.sortIndicator = (m_model->sortOrder() == Qt::AscendingOrder) ? QStyleOptionHeader::SortDown : QStyleOptionHeader::SortUp;
+-    }
+-    option.rect = rect.toRect();
+-    option.orientation = Qt::Horizontal;
+-    option.selectedPosition = QStyleOptionHeader::NotAdjacent;
+-    option.text = m_model->roleDescription(role);
+-
+-    // First we paint any potential empty (padding) space on left and/or right of this role's column.
+-    const auto paintPadding = [&](int section, const QRectF &rect, const QStyleOptionHeader::SectionPosition &pos) {
+-        QStyleOptionHeader padding;
+-        padding.state = QStyle::State_None | QStyle::State_Raised | QStyle::State_Horizontal;
+-        padding.section = section;
+-        padding.sortIndicator = QStyleOptionHeader::None;
+-        padding.rect = rect.toRect();
+-        padding.position = pos;
+-        padding.text = QString();
+-        style()->drawControl(QStyle::CE_Header, &padding, painter, widget);
+-    };
+-
+-    if (m_columns.count() == 1) {
+-        option.position = QStyleOptionHeader::Middle;
+-        paintPadding(0, QRectF(0.0, 0.0, rect.left(), rect.height()), QStyleOptionHeader::Beginning);
+-        paintPadding(1, QRectF(rect.right(), 0.0, size().width() - rect.right(), rect.height()), QStyleOptionHeader::End);
+-    } else if (orderIndex == 0) {
+-        // Paint the header for the first column; check if there is some empty space to the left which needs to be filled.
+-        if (rect.left() > 0) {
+-            option.position = QStyleOptionHeader::Middle;
+-            paintPadding(0, QRectF(0.0, 0.0, rect.left(), rect.height()), QStyleOptionHeader::Beginning);
+-        } else {
+-            option.position = QStyleOptionHeader::Beginning;
+-        }
+-    } else if (orderIndex == m_columns.count() - 1) {
+-        // Paint the header for the last column; check if there is some empty space to the right which needs to be filled.
+-        if (rect.right() < size().width()) {
+-            option.position = QStyleOptionHeader::Middle;
+-            paintPadding(m_columns.count(), QRectF(rect.right(), 0.0, size().width() - rect.right(), rect.height()), QStyleOptionHeader::End);
++    Q_UNUSED(widget)
++    const QColor baseColor = palette().color(QPalette::Base);
++    const bool dark = baseColor.lightnessF() < 0.5;
++    const bool sorted = m_model->sortRole() == role;
++    const bool hovered = m_hoveredIndex == orderIndex;
++    const bool pressed = m_pressedRoleIndex == orderIndex;
++
++    painter->save();
++    painter->setRenderHint(QPainter::Antialiasing);
++
++    if (pressed) {
++        painter->fillRect(rect, dark ? QColor(255, 255, 255, 18) : QColor(0, 0, 0, 14));
++    } else if (hovered) {
++        painter->fillRect(rect, dark ? QColor(255, 255, 255, 10) : QColor(0, 0, 0, 8));
++    }
++
++    if (orderIndex > 0) {
++        painter->setPen(QPen(dark ? QColor(255, 255, 255, 20) : QColor(0, 0, 0, 20), 1));
++        painter->drawLine(QPointF(rect.left() + 0.5, 6), QPointF(rect.left() + 0.5, rect.height() - 6));
++    }
++
++    QFont headerFont = font();
++    headerFont.setPixelSize(12);
++    headerFont.setWeight(sorted ? QFont::DemiBold : QFont::Medium);
++    painter->setFont(headerFont);
++
++    QColor textColor = palette().color(QPalette::Text);
++    textColor.setAlphaF(sorted ? 0.88 : 0.58);
++    painter->setPen(textColor);
++
++    const qreal leftPad = orderIndex == 0 ? 12.0 : 8.0;
++    const qreal rightPad = sorted ? 22.0 : 8.0;
++    const QRectF textRect(rect.left() + leftPad, rect.top(), qMax<qreal>(0, rect.width() - leftPad - rightPad), rect.height());
++    const QString label = QFontMetricsF(headerFont).elidedText(m_model->roleDescription(role), Qt::ElideRight, textRect.width());
++    painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, label);
++
++    if (sorted) {
++        const qreal cx = rect.right() - 12.0;
++        const qreal cy = rect.center().y();
++        const bool ascending = m_model->sortOrder() == Qt::AscendingOrder;
++        QPen chevronPen(textColor, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
++        painter->setPen(chevronPen);
++        if (ascending) {
++            painter->drawPolyline(QPolygonF{QPointF(cx - 3.5, cy + 1.5), QPointF(cx, cy - 2.0), QPointF(cx + 3.5, cy + 1.5)});
+         } else {
+-            option.position = QStyleOptionHeader::End;
++            painter->drawPolyline(QPolygonF{QPointF(cx - 3.5, cy - 1.5), QPointF(cx, cy + 2.0), QPointF(cx + 3.5, cy - 1.5)});
+         }
+-    } else {
+-        option.position = QStyleOptionHeader::Middle;
+     }
+ 
+-    style()->drawControl(QStyle::CE_Header, &option, painter, widget);
++    painter->restore();
+ }
+ 
+ void KItemListHeaderWidget::updatePressedRoleIndex(const QPointF &pos)
 diff --git a/src/kitemviews/private/kitemlistviewlayouter.cpp b/src/kitemviews/private/kitemlistviewlayouter.cpp
 index 5704d70..b1235b5 100644
 --- a/src/kitemviews/private/kitemlistviewlayouter.cpp
@@ -2374,7 +2770,7 @@ index 08fbb1f..bef2c76 100644
      int m_previewSize = 0;
      int m_iconSize = 0;
 diff --git a/src/views/dolphinview.cpp b/src/views/dolphinview.cpp
-index a034adf..49abdd5 100644
+index a034adf..26d3f4d 100644
 --- a/src/views/dolphinview.cpp
 +++ b/src/views/dolphinview.cpp
 @@ -12,6 +12,8 @@
@@ -2418,7 +2814,7 @@ index a034adf..49abdd5 100644
          Q_EMIT activated();
      }
  }
-@@ -325,6 +332,380 @@ bool DolphinView::isActive() const
+@@ -325,6 +332,411 @@ bool DolphinView::isActive() const
      return m_active;
  }
  
@@ -2434,6 +2830,10 @@ index a034adf..49abdd5 100644
 +        , caption(new QLabel(this))
 +    {
 +        auto *layout = new QVBoxLayout(this);
++        setAutoFillBackground(true);
++        QPalette pal = palette();
++        pal.setColor(QPalette::Window, pal.color(QPalette::Base));
++        setPalette(pal);
 +        // A refreshed pixmap must not increase the minimum window size on every resize.
 +        thumbnail->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
 +        layout->addWidget(thumbnail, 1);
@@ -2444,6 +2844,10 @@ index a034adf..49abdd5 100644
 +        caption->setTextFormat(Qt::PlainText);
 +        caption->setWordWrap(true);
 +        caption->setAlignment(Qt::AlignCenter);
++        QFont cf = caption->font();
++        cf.setPixelSize(13);
++        cf.setWeight(QFont::Medium);
++        caption->setFont(cf);
 +    }
 +
 +    void display(const KFileItem &item)
@@ -2520,12 +2924,29 @@ index a034adf..49abdd5 100644
 +        preview->layout()->setSpacing(8);
 +        m_topLayout->insertWidget(0, preview, 1);
 +        auto *navigation = new QHBoxLayout;
++        navigation->setSpacing(10);
 +        auto *previous = new QToolButton(preview);
 +        auto *next = new QToolButton(preview);
 +        previous->setObjectName(QStringLiteral("galleryPrevious"));
 +        next->setObjectName(QStringLiteral("galleryNext"));
++        previous->setFixedSize(30, 30);
++        next->setFixedSize(30, 30);
++        previous->setIconSize(QSize(14, 14));
++        next->setIconSize(QSize(14, 14));
 +        previous->setIcon(QIcon::fromTheme(QStringLiteral("go-previous")));
 +        next->setIcon(QIcon::fromTheme(QStringLiteral("go-next")));
++        const bool darkGallery = palette().color(QPalette::Base).lightnessF() < 0.5;
++        const QString navStyle = QStringLiteral(
++            "QToolButton {background:%1; border:1px solid %2; border-radius:15px; padding:0;}"
++            "QToolButton:hover:enabled {background:%3;}"
++            "QToolButton:pressed:enabled {background:%4;}"
++            "QToolButton:disabled {opacity:0.35;}")
++            .arg(darkGallery ? QStringLiteral("rgba(255,255,255,14)") : QStringLiteral("rgba(0,0,0,10)"),
++                 darkGallery ? QStringLiteral("rgba(255,255,255,26)") : QStringLiteral("rgba(0,0,0,22)"),
++                 darkGallery ? QStringLiteral("rgba(255,255,255,28)") : QStringLiteral("rgba(0,0,0,20)"),
++                 darkGallery ? QStringLiteral("rgba(255,255,255,40)") : QStringLiteral("rgba(0,0,0,30)"));
++        previous->setStyleSheet(navStyle);
++        next->setStyleSheet(navStyle);
 +        previous->setToolTip(QStringLiteral("Previous item"));
 +        next->setToolTip(QStringLiteral("Next item"));
 +        previous->setAccessibleName(previous->toolTip());
@@ -2535,6 +2956,12 @@ index a034adf..49abdd5 100644
 +        navigation->addWidget(next);
 +        navigation->addStretch();
 +        static_cast<QVBoxLayout *>(preview->layout())->addLayout(navigation);
++        auto *divider = new QFrame(preview);
++        divider->setFrameShape(QFrame::HLine);
++        divider->setFixedHeight(1);
++        divider->setStyleSheet(QStringLiteral("background:%1; border:0;")
++            .arg(darkGallery ? QStringLiteral("rgba(255,255,255,18)") : QStringLiteral("rgba(0,0,0,18)")));
++        static_cast<QVBoxLayout *>(preview->layout())->addWidget(divider);
 +        auto navigate = [this](int step) {
 +            auto *selection = m_container->controller()->selectionManager();
 +            const int index = qMax(0, selection->currentItem()) + step;
@@ -2799,7 +3226,7 @@ index a034adf..49abdd5 100644
  void DolphinView::setViewMode(Mode mode)
  {
      if (mode != m_mode) {
-@@ -347,6 +728,31 @@ DolphinView::Mode DolphinView::viewMode() const
+@@ -347,6 +759,31 @@ DolphinView::Mode DolphinView::viewMode() const
      return m_mode;
  }
  
@@ -2831,7 +3258,7 @@ index a034adf..49abdd5 100644
  void DolphinView::setSelectionModeEnabled(const bool enabled)
  {
      if (enabled) {
-@@ -470,6 +876,15 @@ int DolphinView::itemsCount() const
+@@ -470,6 +907,15 @@ int DolphinView::itemsCount() const
  
  KFileItemList DolphinView::selectedItems() const
  {
@@ -2847,7 +3274,7 @@ index a034adf..49abdd5 100644
      auto *selectionManager = activeSelectionManager();
      auto *model = activeModel();
  
-@@ -484,6 +899,10 @@ KFileItemList DolphinView::selectedItems() const
+@@ -484,6 +930,10 @@ KFileItemList DolphinView::selectedItems() const
  
  std::optional<KFileItem> DolphinView::firstSelectedItem() const
  {
@@ -2858,7 +3285,7 @@ index a034adf..49abdd5 100644
      auto *selectionManager = activeSelectionManager();
      if (selectionManager->selectedItems().count() == 1) {
          return {activeModel()->fileItem(selectionManager->selectedItems().first())};
-@@ -493,6 +912,9 @@ std::optional<KFileItem> DolphinView::firstSelectedItem() const
+@@ -493,6 +943,9 @@ std::optional<KFileItem> DolphinView::firstSelectedItem() const
  
  int DolphinView::selectedItemsCount() const
  {
@@ -2868,7 +3295,7 @@ index a034adf..49abdd5 100644
      return activeSelectionManager()->selectedItems().count();
  }
  
-@@ -510,6 +932,10 @@ void DolphinView::markUrlAsCurrent(const QUrl &url)
+@@ -510,6 +963,10 @@ void DolphinView::markUrlAsCurrent(const QUrl &url)
  
  void DolphinView::selectItems(const QRegularExpression &regexp, bool enabled)
  {
@@ -2879,7 +3306,7 @@ index a034adf..49abdd5 100644
      const KItemListSelectionManager::SelectionMode mode = enabled ? KItemListSelectionManager::Select : KItemListSelectionManager::Deselect;
      KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
  
-@@ -743,7 +1169,17 @@ void DolphinView::requestStatusBarText()
+@@ -743,7 +1200,17 @@ void DolphinView::requestStatusBarText()
          m_statJobForStatusBarText->kill();
      }
  
@@ -2898,7 +3325,7 @@ index a034adf..49abdd5 100644
          int folderCount = 0;
          int fileCount = 0;
          KIO::filesize_t totalFileSize = 0;
-@@ -828,6 +1264,10 @@ void DolphinView::setUrl(const QUrl &url)
+@@ -828,6 +1295,10 @@ void DolphinView::setUrl(const QUrl &url)
          return;
      }
  
@@ -2909,7 +3336,7 @@ index a034adf..49abdd5 100644
      clearSelection();
  
      m_url = url;
-@@ -850,22 +1290,35 @@ void DolphinView::setUrl(const QUrl &url)
+@@ -850,22 +1321,35 @@ void DolphinView::setUrl(const QUrl &url)
      m_model->clear();
      applyViewProperties();
      loadDirectory(url);
@@ -2945,7 +3372,7 @@ index a034adf..49abdd5 100644
      m_selectJobCreatedItems = false;
      m_selectedUrls.clear();
      activeSelectionManager()->clearSelection();
-@@ -894,7 +1347,7 @@ void DolphinView::renameSelectedItems()
+@@ -894,7 +1378,7 @@ void DolphinView::renameSelectedItems()
          return;
      }
  
@@ -2954,7 +3381,7 @@ index a034adf..49abdd5 100644
          DolphinItemListView *view = activeItemListView();
          const int index = activeModel()->index(items.first());
  
-@@ -1291,17 +1744,39 @@ void DolphinView::slotItemsActivated(const KItemSet &indexes)
+@@ -1291,17 +1775,39 @@ void DolphinView::slotItemsActivated(const KItemSet &indexes)
  {
      Q_ASSERT(indexes.count() >= 2);
  
@@ -2997,7 +3424,7 @@ index a034adf..49abdd5 100644
              KStandardGuiItem::cancel(),
              QStringLiteral("ConfirmOpenManyFolders"));
          if (answer != KMessageBox::PrimaryAction && answer != KMessageBox::Continue) {
-@@ -1310,10 +1785,9 @@ void DolphinView::slotItemsActivated(const KItemSet &indexes)
+@@ -1310,10 +1816,9 @@ void DolphinView::slotItemsActivated(const KItemSet &indexes)
      }
  
      KFileItemList items;
@@ -3010,7 +3437,7 @@ index a034adf..49abdd5 100644
          const QUrl &url = openItemAsFolderUrl(item);
  
          if (!url.isEmpty()) {
-@@ -2137,6 +2611,10 @@ void DolphinView::slotDirectoryRedirection(const QUrl &oldUrl, const QUrl &newUr
+@@ -2137,6 +2642,10 @@ void DolphinView::slotDirectoryRedirection(const QUrl &oldUrl, const QUrl &newUr
  
  void DolphinView::updateSelectionState()
  {
@@ -3021,7 +3448,7 @@ index a034adf..49abdd5 100644
      if (!m_selectedUrls.isEmpty()) {
          KItemListSelectionManager *selectionManager = activeSelectionManager();
  
-@@ -2242,9 +2720,18 @@ bool DolphinView::urlChangeLeavesTheSelectionBehind() const
+@@ -2242,9 +2751,18 @@ bool DolphinView::urlChangeLeavesTheSelectionBehind() const
      return true;
  }
  
@@ -3041,7 +3468,7 @@ index a034adf..49abdd5 100644
  }
  
  void DolphinView::slotTwoClicksRenamingTimerTimeout()
-@@ -2617,7 +3104,8 @@ void DolphinView::applyViewProperties(const ViewProperties &props)
+@@ -2617,7 +3135,8 @@ void DolphinView::applyViewProperties(const ViewProperties &props)
          // draw is not taken.
          mode = m_canDisplayColumns ? ColumnsView : IconsView;
      }
@@ -3051,7 +3478,7 @@ index a034adf..49abdd5 100644
          const Mode previousMode = m_mode;
          m_mode = mode;
  
-@@ -2740,6 +3228,9 @@ void DolphinView::applyViewProperties(const ViewProperties &props)
+@@ -2740,6 +3259,9 @@ void DolphinView::applyViewProperties(const ViewProperties &props)
  
      m_view->endTransaction();
  
@@ -3061,7 +3488,7 @@ index a034adf..49abdd5 100644
      Q_EMIT viewSettingsChanged(props.isDefaults());
  }
  
-@@ -2886,6 +3377,12 @@ QList<QUrl> DolphinView::simplifiedSelectedUrls() const
+@@ -2886,6 +3408,12 @@ QList<QUrl> DolphinView::simplifiedSelectedUrls() const
  
  QMimeData *DolphinView::selectionMimeData() const
  {
@@ -3074,7 +3501,7 @@ index a034adf..49abdd5 100644
      const KItemSet selectedIndexes = activeSelectionManager()->selectedItems();
      return activeModel()->createMimeData(selectedIndexes);
  }
-@@ -3097,13 +3594,15 @@ void DolphinView::updatePlaceholderLabel()
+@@ -3097,13 +3625,15 @@ void DolphinView::updatePlaceholderLabel()
          return;
      }
  
@@ -3220,12 +3647,12 @@ index 2ca11d7..a018991 100644
      detailsView->setToolTip(i18nc("@info", "Details view mode"));
      m_actionCollection->setDefaultShortcut(detailsView, Qt::CTRL | Qt::Key_3);
      detailsView->setIcon(QIcon::fromTheme(QStringLiteral("view-list-tree")));
-diff --git a/source/src/views/findercolumnview.h b/src/views/findercolumnview.h
+diff --git a/src/views/findercolumnview.h b/src/views/findercolumnview.h
 new file mode 100644
-index 0000000..ff2e384
+index 0000000..343b074
 --- /dev/null
 +++ b/src/views/findercolumnview.h
-@@ -0,0 +1,348 @@
+@@ -0,0 +1,356 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#pragma once
@@ -3516,13 +3943,21 @@ index 0000000..ff2e384
 +        column->setFrameShape(QFrame::NoFrame);
 +        column->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
 +        column->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
++        const bool dark = palette().color(QPalette::Base).lightnessF() < 0.5;
++        const QString divider = dark ? QStringLiteral("rgba(255,255,255,22)") : QStringLiteral("rgba(0,0,0,22)");
++        const QString inactiveSel = dark ? QStringLiteral("rgba(255,255,255,34)") : QStringLiteral("rgba(0,0,0,22)");
++        const QString hoverBg = dark ? QStringLiteral("rgba(255,255,255,14)") : QStringLiteral("rgba(0,0,0,12)");
 +        column->setStyleSheet(
-+            QStringLiteral("QListView {border: 0; border-right: 1px solid palette(midlight); padding: 3px 1px;} "
-+                           "QListView::item {min-height: 25px; padding: 0px 3px;} "
-+                           "QScrollBar:vertical {background:transparent; width:6px; margin:0;} "
-+                           "QScrollBar::handle:vertical {background:rgba(128,128,128,120); min-height:22px; border-radius:3px;} "
-+                           "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {height:0;} "
-+                           "QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {background:transparent;}"));
++            QStringLiteral("QListView {background: palette(base); border: 0; border-right: 1px solid %1; padding: 6px 4px; outline: 0;} "
++                           "QListView::item {min-height: 24px; padding: 0px 6px; margin: 1px 2px; border-radius: 6px;} "
++                           "QListView::item:hover:!selected {background: %2;} "
++                           "QListView::item:selected:active {background: palette(highlight); color: palette(highlighted-text);} "
++                           "QListView::item:selected:!active {background: %3; color: palette(text);} "
++                           "QScrollBar:vertical {background:transparent; width:8px; margin:4px 1px;} "
++                           "QScrollBar::handle:vertical {background:rgba(140,140,145,110); min-height:24px; border-radius:3px;} "
++                           "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {height:0; border:none; background:none;} "
++                           "QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {background:transparent;}")
++                .arg(divider, hoverBg, inactiveSel));
 +        column->setAcceptDrops(true);
 +        column->viewport()->installEventFilter(this);
 +        return column;
