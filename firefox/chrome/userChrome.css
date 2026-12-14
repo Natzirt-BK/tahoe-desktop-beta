@@ -335,6 +335,12 @@
         > .titlebar-buttonbox-container { top: 1px; }
       }
 
+      /* Widen the active single-row tab while editing or viewing address results
+         so long URLs stay readable in narrow Compact windows. */
+      &:has(> #nav-bar #urlbar:is([focused], [open])) > #TabsToolbar .tabbrowser-tab[visuallyselected]:not([pinned]) {
+        min-inline-size: clamp(260px, 34vw, 380px) !important;
+      }
+
       > #nav-bar {
         position: static !important;
         z-index: 2;
