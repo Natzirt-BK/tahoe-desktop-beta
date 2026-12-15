@@ -1,17 +1,18 @@
+diff --git a/src/filewidgets/kfileplacesitem.cpp b/src/filewidgets/kfileplacesitem.cpp
+index 21f7b5d..a85f769 100644
 --- a/src/filewidgets/kfileplacesitem.cpp
 +++ b/src/filewidgets/kfileplacesitem.cpp
 @@ -6,7 +6,9 @@
  */
  
  #include "kfileplacesitem_p.h"
--
 +#include <QUrlQuery>
-+
+ 
 +#include <QCoreApplication>
  #include <QDateTime>
  #include <QDir>
  #include <QIcon>
-@@ -200,7 +202,11 @@
+@@ -200,7 +202,11 @@ void KFilePlacesItem::setBookmark(const KBookmark &bookmark)
              m_groupType = KFilePlacesModel::SearchForType;
          } else if (protocol == QLatin1String("bluetooth") || protocol == QLatin1String("obexftp") || protocol == QLatin1String("kdeconnect")) {
              m_groupType = KFilePlacesModel::DevicesType;
@@ -24,13 +25,10 @@
              m_groupType = KFilePlacesModel::TagsType;
          } else if (protocol == QLatin1String("remote") || KProtocolInfo::protocolClass(protocol) != QLatin1String(":local")) {
              m_groupType = KFilePlacesModel::RemoteType;
-@@ -214,6 +220,38 @@
-             m_groupType = KFilePlacesModel::RemoteType;
-         } else {
-             m_groupType = KFilePlacesModel::DevicesType;
-+        }
-+    }
-+
+@@ -217,6 +223,38 @@ void KFilePlacesItem::setBookmark(const KBookmark &bookmark)
+         }
+     }
+ 
 +    if (QCoreApplication::applicationName() == QLatin1String("dolphin")) {
 +        const QUrl url = bookmark.url();
 +        if (m_groupType == KFilePlacesModel::RecentlySavedType && url == QUrl(QStringLiteral("recentlyused:/files"))) {
@@ -60,12 +58,17 @@
 +        }
 +        if (m_groupType == KFilePlacesModel::TagsType && url.path() == QLatin1String("/tags") && bookmark.text() == QLatin1String("Tags")) {
 +            m_text = i18nc("@item Finder sidebar", "All Tags");
-         }
-     }
- 
++        }
++    }
++
+     switch (m_groupType) {
+     case KFilePlacesModel::PlacesType:
+         m_groupName = i18nc("@item", "Places");
+diff --git a/src/filewidgets/kfileplacesmodel.cpp b/src/filewidgets/kfileplacesmodel.cpp
+index 30b974a..2887669 100644
 --- a/src/filewidgets/kfileplacesmodel.cpp
 +++ b/src/filewidgets/kfileplacesmodel.cpp
-@@ -59,6 +59,9 @@
+@@ -59,6 +59,9 @@ QString stateNameForGroupType(KFilePlacesModel::GroupType type)
      case KFilePlacesModel::SearchForType:
          return QStringLiteral("GroupState-SearchFor-IsHidden");
      case KFilePlacesModel::DevicesType:
@@ -75,7 +78,7 @@
          return QStringLiteral("GroupState-Devices-IsHidden");
      case KFilePlacesModel::RemovableDevicesType:
          return QStringLiteral("GroupState-RemovableDevices-IsHidden");
-@@ -966,9 +969,35 @@
+@@ -966,9 +969,35 @@ QList<KFilePlacesItem *> KFilePlacesModelPrivate::loadBookmarkList()
          }
      }
  
@@ -113,7 +116,7 @@
      });
  
      return items;
-@@ -976,37 +1005,16 @@
+@@ -976,37 +1005,16 @@ QList<KFilePlacesItem *> KFilePlacesModelPrivate::loadBookmarkList()
  
  int KFilePlacesModelPrivate::findNearestPosition(int source, int target)
  {
@@ -124,7 +127,11 @@
 -    // moving inside the same group is ok
 -    if ((items.at(newTarget)->groupType() == groupType)) {
 -        return target;
--    }
++    const auto group = items.at(source)->groupType();
++    int first = source;
++    while (first > target && first > 0 && items.at(first - 1)->groupType() == group) {
++        --first;
+     }
 -
 -    if (target > source) { // moving down, move it to the end of the group
 -        int groupFooter = source;
@@ -146,22 +153,16 @@
 -            }
 -        }
 -        target = groupHead;
--    }
--    return target;
-+    const auto group = items.at(source)->groupType();
-+    int first = source;
-+    while (first > target && first > 0 && items.at(first - 1)->groupType() == group) {
-+        --first;
-+    }
 +    int end = source + 1;
 +    while (end < target && end < items.count() && items.at(end)->groupType() == group) {
 +        ++end;
-+    }
+     }
+-    return target;
 +    return std::clamp(target, first, end);
  }
  
  void KFilePlacesModelPrivate::reloadAndSignal()
-@@ -1307,44 +1315,24 @@
+@@ -1307,44 +1315,24 @@ void KFilePlacesModel::setGroupHidden(const GroupType type, bool hidden)
  
  bool KFilePlacesModel::movePlace(int itemRow, int row)
  {
@@ -215,9 +216,19 @@
      beginMoveRows(QModelIndex(), itemRow, itemRow, QModelIndex(), destRow);
      d->bookmarkManager->root().moveBookmark(bookmark, afterBookmark);
      // Move item ourselves so that reloadBookmarks() does not consider
+diff --git a/src/filewidgets/kfileplacesview.cpp b/src/filewidgets/kfileplacesview.cpp
+index 3159fc4..ff1cac4 100644
 --- a/src/filewidgets/kfileplacesview.cpp
 +++ b/src/filewidgets/kfileplacesview.cpp
-@@ -28,6 +28,7 @@
+@@ -22,12 +22,15 @@
+ #include <QMetaMethod>
+ #include <QMimeData>
+ #include <QPainter>
++#include <QPainterPath>
+ #include <QPointer>
+ #include <QScrollBar>
+ #include <QScroller>
++#include <QStandardPaths>
  #include <QTimeLine>
  #include <QTimer>
  #include <QToolTip>
@@ -225,7 +236,7 @@
  #include <QVariantAnimation>
  #include <QWindow>
  #include <kio/deleteortrashjob.h>
-@@ -90,6 +91,11 @@
+@@ -90,6 +93,11 @@ QSize KFilePlacesViewDelegate::sizeHint(const QStyleOptionViewItem &option, cons
  
      int height = QApplication::style()->sizeFromContents(QStyle::CT_ItemViewItem, &hintOption, {}, option.widget).height();
  
@@ -237,22 +248,25 @@
      if (m_appearingItems.contains(index)) {
          height *= m_appearingHeightScale;
      } else if (m_disappearingItems.contains(index)) {
-@@ -156,7 +162,22 @@
+@@ -156,7 +164,25 @@ void KFilePlacesViewDelegate::paint(QPainter *painter, const QStyleOptionViewIte
  
      m_dragStarted = false;
  
 -    QApplication::style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &opt, painter);
 +    const bool finder = m_view->inherits("PlacesPanel");
++    const bool selected = opt.state & QStyle::State_Selected;
++    const bool dark = opt.palette.color(QPalette::Window).lightnessF() < 0.5;
++    const QColor finderAccent = dark ? QColor(QStringLiteral("#2094FA")) : QColor(QStringLiteral("#007AFF"));
 +    if (finder) {
 +        if (opt.state & (QStyle::State_Selected | QStyle::State_MouseOver)) {
-+            const bool selected = opt.state & QStyle::State_Selected;
-+            QColor fill = selected ? opt.palette.highlight().color() : opt.palette.text().color();
-+            fill.setAlphaF(selected ? 0.55 : 0.09);
++            QColor fill = selected
++                ? (dark ? QColor(QStringLiteral("#2E2F2F")) : QColor(0, 0, 0, 18))
++                : (dark ? QColor(255, 255, 255, 14) : QColor(0, 0, 0, 10));
 +            painter->save();
 +            painter->setRenderHint(QPainter::Antialiasing);
 +            painter->setPen(Qt::NoPen);
 +            painter->setBrush(fill);
-+            painter->drawRoundedRect(opt.rect.adjusted(5, 1, -5, -1), 6.5, 6.5);
++            painter->drawRoundedRect(opt.rect.adjusted(8, 1, -8, -1), 10.0, 10.0);
 +            painter->restore();
 +        }
 +    } else {
@@ -261,7 +275,7 @@
  
      const auto accessibility = placesModel->deviceAccessibility(index);
      const bool isBusy = (accessibility == KFilePlacesModel::SetupInProgress || accessibility == KFilePlacesModel::TeardownInProgress)
-@@ -170,7 +191,8 @@
+@@ -170,7 +196,8 @@ void KFilePlacesViewDelegate::paint(QPainter *painter, const QStyleOptionViewIte
      }
  
      bool isLTR = opt.direction == Qt::LeftToRight;
@@ -271,7 +285,7 @@
      const int actionAreaWidth = !actionIcon.isNull() ? s_lateralMargin + actionIconSize() : s_lateralMargin;
      QRect rectText((isLTR ? iconAreaWidth : actionAreaWidth) + s_lateralMargin,
                     opt.rect.top(),
-@@ -187,9 +209,49 @@
+@@ -187,9 +214,293 @@ void KFilePlacesViewDelegate::paint(QPainter *painter, const QStyleOptionViewIte
      QIcon::Mode mode = selectedAndActive ? QIcon::Selected : QIcon::Normal;
      QIcon icon = index.model()->data(index, Qt::DecorationRole).value<QIcon>();
      QPixmap pm = icon.pixmap(m_iconSize, m_iconSize, mode);
@@ -292,38 +306,303 @@
 +        tagColor = colors.value(tag.toLower());
 +    }
 +    const bool applications = url == QUrl(QStringLiteral("applications:/"));
-+    if (tagColor.isValid() || applications || url == QUrl(QStringLiteral("recentlyused:/files"))) {
++    const bool recents = url == QUrl(QStringLiteral("recentlyused:/files"));
++    const QString iconName = finder ? index.data(KFilePlacesModel::IconNameRole).toString() : QString();
++    const auto groupType = finder ? placesModel->groupType(index) : KFilePlacesModel::PlacesType;
++    const QString localPath = (finder && url.isLocalFile()) ? QDir::cleanPath(url.toLocalFile()) : QString();
++    const auto isStdDir = [&](QStandardPaths::StandardLocation loc) {
++        if (localPath.isEmpty()) return false;
++        const QString p = QDir::cleanPath(QStandardPaths::writableLocation(loc));
++        return !p.isEmpty() && localPath == p;
++    };
++    enum class SidebarGlyph {
++        None, Tag, Applications, Recents, Home, Desktop, Downloads, Documents,
++        Music, Pictures, Videos, Network, Trash, Drive, Search, Folder
++    };
++    SidebarGlyph glyph = SidebarGlyph::None;
++    if (finder) {
++        if (tagColor.isValid()) {
++            glyph = SidebarGlyph::Tag;
++        } else if (applications) {
++            glyph = SidebarGlyph::Applications;
++        } else if (recents) {
++            glyph = SidebarGlyph::Recents;
++        } else if (url.scheme() == QLatin1String("trash") || iconName.startsWith(QLatin1String("user-trash"))) {
++            glyph = SidebarGlyph::Trash;
++        } else if (url.scheme() == QLatin1String("remote") || url.scheme() == QLatin1String("network")
++                   || iconName.contains(QLatin1String("network")) || iconName == QLatin1String("folder-remote")) {
++            glyph = SidebarGlyph::Network;
++        } else if (url == QUrl(QStringLiteral("recentlyused:/locations"))) {
++            glyph = SidebarGlyph::Folder;
++        } else if (url.scheme() == QLatin1String("baloosearch") || iconName.contains(QLatin1String("search"))
++                   || iconName == QLatin1String("edit-find") || groupType == KFilePlacesModel::SearchForType) {
++            glyph = SidebarGlyph::Search;
++        } else if (iconName.startsWith(QLatin1String("drive-")) || iconName.startsWith(QLatin1String("media-"))
++                   || placesModel->isDevice(index)) {
++            glyph = SidebarGlyph::Drive;
++        } else if (localPath == QDir::cleanPath(QDir::homePath()) || iconName == QLatin1String("user-home")) {
++            glyph = SidebarGlyph::Home;
++        } else if (isStdDir(QStandardPaths::DesktopLocation) || iconName == QLatin1String("user-desktop") || iconName == QLatin1String("desktop")) {
++            glyph = SidebarGlyph::Desktop;
++        } else if (isStdDir(QStandardPaths::DownloadLocation) || iconName.contains(QLatin1String("download"))) {
++            glyph = SidebarGlyph::Downloads;
++        } else if (isStdDir(QStandardPaths::DocumentsLocation) || iconName.contains(QLatin1String("document"))) {
++            glyph = SidebarGlyph::Documents;
++        } else if (isStdDir(QStandardPaths::MusicLocation) || iconName.contains(QLatin1String("music")) || iconName.contains(QLatin1String("sound"))) {
++            glyph = SidebarGlyph::Music;
++        } else if (isStdDir(QStandardPaths::PicturesLocation) || iconName.contains(QLatin1String("picture")) || iconName.contains(QLatin1String("image"))) {
++            glyph = SidebarGlyph::Pictures;
++        } else if (isStdDir(QStandardPaths::MoviesLocation) || iconName.contains(QLatin1String("video")) || iconName.contains(QLatin1String("movie"))) {
++            glyph = SidebarGlyph::Videos;
++        } else if (url == QUrl(QStringLiteral("recentlyused:/locations")) || iconName.startsWith(QLatin1String("folder")) || iconName == QLatin1String("inode-directory")) {
++            glyph = SidebarGlyph::Folder;
++        }
++    }
++    if (glyph != SidebarGlyph::None) {
 +        painter->save();
 +        painter->setRenderHint(QPainter::Antialiasing);
 +        const QPointF center(point.x() + m_iconSize / 2.0, point.y() + m_iconSize / 2.0);
 +        painter->translate(center);
-+        const qreal scale = m_iconSize / 22.0;
++        const qreal scale = m_iconSize / 20.0;
 +        painter->scale(scale, scale);
-+        if (tagColor.isValid()) {
++        const QColor glyphColor = selected ? finderAccent : (dark ? QColor(QStringLiteral("#ECECEE")) : QColor(QStringLiteral("#3A3A3E")));
++        painter->setBrush(Qt::NoBrush);
++        painter->setPen(QPen(glyphColor, 1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
++        switch (glyph) {
++        case SidebarGlyph::Tag:
 +            painter->setBrush(tagColor);
 +            painter->setPen(Qt::NoPen);
-+            painter->drawEllipse(QPointF(), 5.5, 5.5);
-+        } else {
++            painter->drawEllipse(QPointF(), 5.0, 5.0);
++            break;
++        case SidebarGlyph::Applications: {
++            // Apple SF-Symbol App Store / Applications "A" compass mark
++            painter->setPen(QPen(glyphColor, 1.85, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
++            painter->drawLine(QPointF(1.3, -6.8), QPointF(-6.4, 6.5));
++            painter->drawLine(QPointF(-1.3, -6.8), QPointF(3.3, 1.3));
++            painter->drawLine(QPointF(4.6, 3.6), QPointF(6.4, 6.5));
++            painter->drawLine(QPointF(-7.6, 2.8), QPointF(2.6, 2.8));
++            painter->drawLine(QPointF(5.5, 2.8), QPointF(7.6, 2.8));
++            break;
++        }
++        case SidebarGlyph::Recents:
++            // macOS Tahoe Recents clock: 12 o'clock and 9 o'clock hands
++            painter->drawEllipse(QPointF(), 7.4, 7.4);
++            painter->drawLine(QPointF(0.0, -4.4), QPointF(0.0, 0.0));
++            painter->drawLine(QPointF(0.0, 0.0), QPointF(-4.0, 0.0));
++            break;
++        case SidebarGlyph::Home: {
++            // macOS Tahoe SF-Symbol house: overhanging pitched roof + walls + solid bottom doorway cutout
++            painter->drawPolyline(QPolygonF{QPointF(-8.2, -0.4), QPointF(0.0, -7.4), QPointF(8.2, -0.4)});
++            QPainterPath walls;
++            walls.moveTo(-5.8, -2.2);
++            walls.lineTo(-5.8, 6.8);
++            walls.lineTo(-2.1, 6.8);
++            walls.lineTo(-2.1, 1.8);
++            walls.lineTo(2.1, 1.8);
++            walls.lineTo(2.1, 6.8);
++            walls.lineTo(5.8, 6.8);
++            walls.lineTo(5.8, -2.2);
++            painter->drawPath(walls);
++            break;
++        }
++        case SidebarGlyph::Desktop:
++            // macOS Tahoe SF-Symbol menubar.dock.rectangle
++            painter->drawRoundedRect(QRectF(-8.0, -6.0, 16.0, 12.0), 2.3, 2.3);
++            painter->setPen(QPen(glyphColor, 1.3, Qt::SolidLine, Qt::FlatCap));
++            painter->drawLine(QPointF(-7.8, -2.4), QPointF(7.8, -2.4));
++            painter->setPen(Qt::NoPen);
++            painter->setBrush(glyphColor);
++            painter->drawRoundedRect(QRectF(-4.2, 2.4, 8.4, 1.8), 0.9, 0.9);
++            break;
++        case SidebarGlyph::Downloads:
++            // macOS Tahoe SF-Symbol arrow.down.circle
++            painter->drawEllipse(QPointF(), 7.4, 7.4);
++            painter->drawLine(QPointF(0.0, -3.9), QPointF(0.0, 3.6));
++            painter->drawPolyline(QPolygonF{QPointF(-3.2, 0.8), QPointF(0.0, 3.9), QPointF(3.2, 0.8)});
++            break;
++        case SidebarGlyph::Documents: {
++            // macOS Tahoe SF-Symbol doc (clean rounded dog-eared page)
++            QPainterPath doc;
++            doc.moveTo(-4.0, -7.4);
++            doc.lineTo(1.2, -7.4);
++            doc.lineTo(5.8, -2.8);
++            doc.lineTo(5.8, 5.6);
++            doc.quadTo(5.8, 7.4, 4.0, 7.4);
++            doc.lineTo(-4.0, 7.4);
++            doc.quadTo(-5.8, 7.4, -5.8, 5.6);
++            doc.lineTo(-5.8, -5.6);
++            doc.quadTo(-5.8, -7.4, -4.0, -7.4);
++            painter->drawPath(doc);
++            QPainterPath fold;
++            fold.moveTo(1.0, -7.2);
++            fold.lineTo(1.0, -3.2);
++            fold.quadTo(1.0, -2.6, 1.6, -2.6);
++            fold.lineTo(5.6, -2.6);
++            painter->setPen(QPen(glyphColor, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
++            painter->drawPath(fold);
++            break;
++        }
++        case SidebarGlyph::Music: {
++            // SF-Symbol music.note (double eighth note)
++            painter->setPen(QPen(glyphColor, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
++            painter->drawLine(QPointF(-2.2, 4.4), QPointF(-2.2, -5.4));
++            painter->drawLine(QPointF(5.4, 2.8), QPointF(5.4, -7.0));
++            painter->drawLine(QPointF(-2.2, -5.4), QPointF(5.4, -7.0));
++            painter->drawLine(QPointF(-2.2, -2.8), QPointF(5.4, -4.4));
++            painter->setPen(Qt::NoPen);
++            painter->setBrush(glyphColor);
++            painter->drawEllipse(QPointF(-4.1, 4.8), 2.5, 1.9);
++            painter->drawEllipse(QPointF(3.5, 3.2), 2.5, 1.9);
++            break;
++        }
++        case SidebarGlyph::Pictures: {
++            // SF-Symbol photo
++            painter->drawRoundedRect(QRectF(-7.8, -5.8, 15.6, 11.6), 2.1, 2.1);
++            painter->setPen(Qt::NoPen);
++            painter->setBrush(glyphColor);
++            painter->drawEllipse(QPointF(-3.8, -2.2), 1.35, 1.35);
 +            painter->setBrush(Qt::NoBrush);
-+            painter->setPen(QPen(opt.palette.text().color(), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-+            if (applications) {
-+                painter->drawLine(QPointF(1.5, -7), QPointF(-6.5, 6.75));
-+                painter->drawLine(QPointF(-1.5, -7), QPointF(6.5, 6.75));
-+                painter->drawLine(QPointF(-8, 2.75), QPointF(8, 2.75));
-+            } else {
-+                painter->drawEllipse(QPointF(), 7.25, 7.25);
-+                painter->drawLine(QPointF(0, -4.5), QPointF());
-+                painter->drawLine(QPointF(), QPointF(-3.5, 0));
++            painter->setPen(QPen(glyphColor, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
++            painter->drawPolyline(QPolygonF{QPointF(-6.2, 4.8), QPointF(-1.4, 0.2), QPointF(1.6, 3.0), QPointF(4.0, 0.8), QPointF(6.8, 4.8)});
++            break;
++        }
++        case SidebarGlyph::Videos: {
++            // SF-Symbol film
++            painter->drawRoundedRect(QRectF(-7.8, -5.8, 15.6, 11.6), 1.9, 1.9);
++            painter->setPen(QPen(glyphColor, 1.3, Qt::SolidLine, Qt::RoundCap));
++            painter->drawLine(QPointF(-4.4, -5.6), QPointF(-4.4, 5.6));
++            painter->drawLine(QPointF(4.4, -5.6), QPointF(4.4, 5.6));
++            for (qreal y : {-2.0, 2.0}) {
++                painter->drawLine(QPointF(-7.6, y), QPointF(-4.4, y));
++                painter->drawLine(QPointF(4.4, y), QPointF(7.6, y));
 +            }
++            break;
++        }
++        case SidebarGlyph::Network: {
++            // macOS Tahoe SF-Symbol globe
++            painter->setPen(QPen(glyphColor, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
++            painter->drawEllipse(QPointF(), 7.4, 7.4);
++            painter->drawEllipse(QPointF(), 3.6, 7.4);
++            painter->drawLine(QPointF(0.0, -7.4), QPointF(0.0, 7.4));
++            painter->drawLine(QPointF(-7.2, 0.0), QPointF(7.2, 0.0));
++            QPainterPath topLat;
++            topLat.moveTo(-6.2, -3.6);
++            topLat.quadTo(0.0, -2.0, 6.2, -3.6);
++            painter->drawPath(topLat);
++            QPainterPath botLat;
++            botLat.moveTo(-6.2, 3.6);
++            botLat.quadTo(0.0, 2.0, 6.2, 3.6);
++            painter->drawPath(botLat);
++            break;
++        }
++        case SidebarGlyph::Trash: {
++            // macOS Tahoe SF-Symbol trash
++            painter->setPen(QPen(glyphColor, 1.45, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
++            painter->drawLine(QPointF(-7.2, -4.6), QPointF(7.2, -4.6));
++            QPainterPath handle;
++            handle.moveTo(-2.6, -4.6);
++            handle.lineTo(-2.1, -7.2);
++            handle.lineTo(2.1, -7.2);
++            handle.lineTo(2.6, -4.6);
++            painter->drawPath(handle);
++            QPainterPath bin;
++            bin.moveTo(-5.6, -4.6);
++            bin.lineTo(-4.7, 5.6);
++            bin.quadTo(-4.5, 7.2, -2.9, 7.2);
++            bin.lineTo(2.9, 7.2);
++            bin.quadTo(4.5, 7.2, 4.7, 5.6);
++            bin.lineTo(5.6, -4.6);
++            painter->drawPath(bin);
++            painter->setPen(QPen(glyphColor, 1.25, Qt::SolidLine, Qt::RoundCap));
++            painter->drawLine(QPointF(-2.2, -1.8), QPointF(-1.9, 4.6));
++            painter->drawLine(QPointF(0.0, -1.8), QPointF(0.0, 4.6));
++            painter->drawLine(QPointF(2.2, -1.8), QPointF(1.9, 4.6));
++            break;
++        }
++        case SidebarGlyph::Drive: {
++            // macOS Tahoe SF-Symbol internaldrive (matches BOOTCAMP in mac-sidebar-2x.png)
++            QPainterPath body;
++            body.moveTo(-5.0, -5.2);
++            body.lineTo(5.0, -5.2);
++            body.quadTo(6.1, -5.2, 6.5, -4.1);
++            body.lineTo(8.1, 1.2);
++            body.lineTo(8.1, 3.6);
++            body.quadTo(8.1, 5.6, 6.1, 5.6);
++            body.lineTo(-6.1, 5.6);
++            body.quadTo(-8.1, 5.6, -8.1, 3.6);
++            body.lineTo(-8.1, 1.2);
++            body.lineTo(-6.5, -4.1);
++            body.quadTo(-6.1, -5.2, -5.0, -5.2);
++            painter->drawPath(body);
++            painter->setPen(QPen(glyphColor, 1.35, Qt::SolidLine, Qt::RoundCap));
++            painter->drawLine(QPointF(-7.8, 1.0), QPointF(7.8, 1.0));
++            for (qreal x : {-3.6, -1.8, 0.0, 1.8, 3.6}) {
++                painter->drawLine(QPointF(x, 2.7), QPointF(x, 4.0));
++            }
++            break;
++        }
++        case SidebarGlyph::Search:
++            painter->drawEllipse(QRectF(-6.4, -6.4, 9.6, 9.6));
++            painter->drawLine(QPointF(2.1, 2.1), QPointF(6.8, 6.8));
++            break;
++        case SidebarGlyph::Folder: {
++            QPainterPath fld;
++            fld.moveTo(-7.6, -4.0);
++            fld.quadTo(-7.6, -5.6, -6.0, -5.6);
++            fld.lineTo(-2.2, -5.6);
++            fld.lineTo(-0.6, -3.8);
++            fld.lineTo(6.0, -3.8);
++            fld.quadTo(7.6, -3.8, 7.6, -2.2);
++            fld.lineTo(7.6, 4.4);
++            fld.quadTo(7.6, 6.0, 6.0, 6.0);
++            fld.lineTo(-6.0, 6.0);
++            fld.quadTo(-7.6, 6.0, -7.6, 4.4);
++            fld.closeSubpath();
++            painter->drawPath(fld);
++            break;
++        }
++        case SidebarGlyph::None:
++            break;
 +        }
 +        painter->restore();
++    } else if (finder && selected && !pm.isNull()) {
++        QPixmap tinted(pm.size());
++        tinted.setDevicePixelRatio(pm.devicePixelRatio());
++        tinted.fill(Qt::transparent);
++        QPainter tp(&tinted);
++        tp.drawPixmap(0, 0, pm);
++        tp.setCompositionMode(QPainter::CompositionMode_SourceIn);
++        tp.fillRect(tinted.rect(), finderAccent);
++        tp.end();
++        painter->drawPixmap(point, tinted);
 +    } else {
 +        painter->drawPixmap(point, pm);
 +    }
  
      if (!actionIcon.isNull()) {
          const int iconSize = actionIconSize();
-@@ -677,7 +739,8 @@
+@@ -228,13 +539,18 @@ void KFilePlacesViewDelegate::paint(QPainter *painter, const QStyleOptionViewIte
+         }
+     }
+ 
+-    if (selectedAndActive) {
++    if (finder && selected) {
++        painter->setPen(finderAccent);
++        QFont f = painter->font();
++        f.setWeight(QFont::Medium);
++        painter->setFont(f);
++    } else if (selectedAndActive) {
+         painter->setPen(opt.palette.highlightedText().color());
+     } else {
+         painter->setPen(opt.palette.text().color());
+     }
+ 
+-    if (placesModel->data(index, KFilePlacesModel::CapacityBarRecommendedRole).toBool()) {
++    if (!finder && placesModel->data(index, KFilePlacesModel::CapacityBarRecommendedRole).toBool()) {
+         const auto info = m_freeSpaceInfo.value(persistentIndex);
+ 
+         checkFreeSpace(index); // async
+@@ -677,7 +993,8 @@ void KFilePlacesViewDelegate::drawSectionHeader(QPainter *painter, const QStyleO
          : groupLabel;
  
      QRect textRect(option.rect);
@@ -333,7 +612,7 @@
      /* Take spacing into account:
         The spacing to the previous section compensates for the spacing to the first item.*/
      textRect.setY(textRect.y() /* + qMax(2, m_view->spacing()) - qMax(2, m_view->spacing())*/);
-@@ -686,12 +749,20 @@
+@@ -686,12 +1003,21 @@ void KFilePlacesViewDelegate::drawSectionHeader(QPainter *painter, const QStyleO
      painter->save();
  
      // based on dolphin colors
@@ -346,9 +625,10 @@
 -    painter->drawText(textRect, Qt::AlignLeft | Qt::AlignBottom, option.fontMetrics.elidedText(category, Qt::ElideRight, textRect.width()));
 +    QFont font = option.font;
 +    if (finder) {
-+        if (font.pointSizeF() > 0) {
-+            font.setPointSizeF(std::max(7.0, font.pointSizeF() - 1.25));
-+        }
++        const bool dark = option.palette.color(QPalette::Window).lightnessF() < 0.5;
++        painter->setPen(dark ? QColor(QStringLiteral("#9E9FA1")) : QColor(QStringLiteral("#7A7A80")));
++        font.setFamily(QStringLiteral("SF Pro Text"));
++        font.setPixelSize(11);
 +        font.setWeight(QFont::DemiBold);
 +        painter->setFont(font);
 +    }
@@ -356,7 +636,7 @@
      painter->restore();
  }
  
-@@ -726,6 +797,9 @@
+@@ -726,6 +1052,9 @@ QColor KFilePlacesViewDelegate::mixedColor(const QColor &c1, const QColor &c2, i
  int KFilePlacesViewDelegate::sectionHeaderHeight(const QModelIndex &index) const
  {
      Q_UNUSED(index);

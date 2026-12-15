@@ -21,3 +21,13 @@ Follow Dolphin's upstream build instructions in an isolated prefix. Avoid replac
 To undo either source patch, run `git apply --reverse --check` followed by `git apply --reverse` in the same tree.
 
 Both patches were verified to apply and reverse cleanly against fresh upstream `v26.12.0` and `v6.33.0` archives on CachyOS (Plasma 6.8.4). Optional integrations such as tags, smart folders and custom application icons may require additional desktop helpers.
+
+### Check both patches
+
+Run the following from the repository root with the upstream Dolphin 26.12.0 and KIO 6.33.0 source archives. The script applies and reverses both patches in temporary directories. To verify that the patches contain every local source change, append the two modified source roots in the same order. Each must contain a clean `src/` directory without build output.
+
+```sh
+finder/verify-patches.sh /path/to/dolphin.tar.gz /path/to/kio.tar.gz
+```
+
+Optional file-operation sounds use local files in `~/.local/share/sounds/bigsur/stereo/` and either `pw-play` or `paplay`. Sound assets are excluded. Missing files are skipped.
