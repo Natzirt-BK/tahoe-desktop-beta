@@ -1,7 +1,7 @@
 {
   "KPlugin": {
-    "Name": "Tahoe Native",
-    "Description": "Rounded native window frames with traffic-light controls and clean shadows",
+    "Name": "Rounded Native Frames with Edge Frost",
+    "Description": "Rounded native window frames with traffic-light controls and clean shadows and a frosted browser frame",
     "License": "GPL-2.0-or-later",
     "Version": "1.0"
   },

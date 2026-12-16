@@ -86,6 +86,19 @@
       width:72px !important; height:72px !important;
       border-radius:18px !important;
       box-shadow:0 1px 3px rgb(0 0 0 / 10%);
+      @media (prefers-reduced-motion:no-preference) {
+        transition: transform 170ms cubic-bezier(.22,1,.36,1), box-shadow 170ms ease-out !important;
+      }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .top-sites-list .top-site-inner > a:hover .tile {
+        transform: translateY(-2px) scale(1.035) !important;
+        box-shadow: 0 8px 20px rgb(0 0 0 / 24%);
+      }
+      .top-sites-list .top-site-inner > a:active .tile {
+        transform: scale(0.96) !important;
+        box-shadow: 0 2px 6px rgb(0 0 0 / 16%);
+      }
     }
     .top-sites-list .title-label {color:light-dark(#222,#f8f8f8) !important; font-size:12px !important; font-weight:500 !important;}
     .top-sites-list .top-site-inner > a:focus-visible .tile {
@@ -123,9 +136,12 @@
       border-radius:14px;
       background:light-dark(#fffc,#ffffff52);
       color:light-dark(#202022,white);
+      @media (prefers-reduced-motion:no-preference) {
+        transition: background-color 140ms ease, transform 120ms cubic-bezier(.22,1,.36,1) !important;
+      }
     }
     .personalizeButtonWrapper:has(.open-customization-button:hover)::after { background:light-dark(white,#ffffff63); }
-    .personalizeButtonWrapper:has(.open-customization-button:active)::after { background:light-dark(#ddd,#ffffff40); }
+    .personalizeButtonWrapper:has(.open-customization-button:active)::after { background:light-dark(#ddd,#ffffff40); @media (prefers-reduced-motion:no-preference) { transform: scale(0.95); } }
     .personalizeButtonWrapper:has(.open-customization-button:focus-within)::after { outline:2px solid Highlight; outline-offset:2px; }
   }
 }
@@ -175,8 +191,9 @@
     .search-container { flex:0 1 260px; }
     @media (prefers-reduced-motion:no-preference) {
       .fxview-tab-list:not(.pinned,.hasContainerTab) > virtual-list > virtual-list:only-child > opentabs-tab-row {
-        transition:box-shadow 120ms ease;
-        &:hover { box-shadow:0 4px 14px #0003; }
+        transition: transform 180ms cubic-bezier(.22,1,.36,1), box-shadow 180ms ease, outline-color 140ms ease;
+        &:hover { transform: translateY(-3px) scale(1.015); box-shadow: 0 10px 26px rgb(0 0 0 / 28%); }
+        &:active { transform: scale(0.985); }
       }
     }
     .fxview-tab-list:not(.pinned,.hasContainerTab) > virtual-list > virtual-list:only-child:has(> opentabs-tab-row) {

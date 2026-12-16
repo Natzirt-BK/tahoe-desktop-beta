@@ -378,19 +378,20 @@
   }
 }
 
-/* Fade in address results when Firefox opens the panel. */
+/* Fade & gently spring in address results when Firefox opens the panel. */
 @media (min-width: 740px) and (prefers-reduced-motion: no-preference) {
   :root:not([customizing], [customize-exiting],
              [inFullscreen], [chromehidden~="toolbar"])
     #navigator-toolbox:has(> #TabsToolbar:not([collapsed="true"], [hidden]) #tabbrowser-tabs[orient="horizontal"])
     #urlbar[open] .urlbarView:popover-open {
-    animation: tahoe-address-results-in 300ms cubic-bezier(.246,.205,.176,.978) both;
+    transform-origin: top center;
+    animation: tahoe-address-results-in 210ms cubic-bezier(.22,1,.36,1) both;
   }
 }
 
 @keyframes tahoe-address-results-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from { opacity: 0; transform: translateY(-6px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 /* Let horizontal Standard tabs share the row at comfortable window widths. */
@@ -702,5 +703,120 @@
     #tabbrowser-tabpanels > .browserSidebarContainer.deck-selected > .browserContainer {
       opacity:.92 !important;
     }
+  }
+}
+
+/* ==========================================================================
+   macOS Tahoe Safari Motion Suite (GPU-composited transitions & spring pops)
+   ========================================================================== */
+@media (prefers-reduced-motion: no-preference) {
+  /* 1. Traffic lights: smooth hover glyph fade & active/inactive crossfade */
+  #TabsToolbar .titlebar-button {
+    transition: filter 140ms ease-out, transform 110ms cubic-bezier(.22,1,.36,1) !important;
+  }
+  #TabsToolbar .titlebar-button .toolbarbutton-icon {
+    transition: opacity 110ms ease-out !important;
+  }
+
+  /* 2. Liquid Glass toolbar capsules & bookmarks: smooth hover + tactile press */
+  #nav-bar :is(#back-button,#forward-button,#sidebar-button,#alltabs-button,#share-tab-button,#new-tab-button,#firefox-view-button,#stop-reload-button,#unified-extensions-button) {
+    transition: background-color 140ms cubic-bezier(.2,.8,.2,1), border-color 140ms ease, opacity 140ms ease !important;
+  }
+  #nav-bar :is(#back-button,#forward-button,#sidebar-button,#alltabs-button,#share-tab-button,#new-tab-button,#firefox-view-button) > :is(.toolbarbutton-icon,.toolbarbutton-badge-stack) {
+    transition: transform 120ms cubic-bezier(.22,1,.36,1), opacity 130ms ease !important;
+  }
+  #nav-bar :is(#back-button,#forward-button,#sidebar-button,#alltabs-button,#share-tab-button,#new-tab-button,#firefox-view-button):active:not([disabled]) > :is(.toolbarbutton-icon,.toolbarbutton-badge-stack) {
+    transform: scale(0.88) !important;
+  }
+  #PersonalToolbar toolbarbutton.bookmark-item {
+    border-radius: 7px !important;
+    transition: background-color 130ms ease-out, transform 110ms cubic-bezier(.22,1,.36,1) !important;
+  }
+  #PersonalToolbar toolbarbutton.bookmark-item:active {
+    transform: scale(0.96) !important;
+  }
+
+  /* 3. Address bar: soft Tahoe Blue focus bloom & smooth Compact expansion */
+  #urlbar > .urlbar-background {
+    transition: box-shadow 180ms cubic-bezier(.22,1,.36,1), background-color 150ms ease, border-color 150ms ease !important;
+  }
+  #urlbar[focused]:is(:not([suppress-focus-border]), [usertyping], [open]) > .urlbar-background {
+    box-shadow: 0 0 0 2.5px light-dark(rgb(10 132 255 / 55%), rgb(10 132 255 / 62%)) !important;
+  }
+  :root[uidensity="compact"] #TabsToolbar .tabbrowser-tab[visuallyselected]:not([pinned]) {
+    transition: min-inline-size 220ms cubic-bezier(.22,1,.36,1) !important;
+  }
+  .urlbarView-row-inner {
+    border-radius: 8px !important;
+    transition: background-color 90ms ease-out !important;
+  }
+  .urlbarView-row[selected] > .urlbarView-row-inner {
+    background-color: #0058d0 !important;
+    color: #ffffff !important;
+  }
+
+  /* 4. Tabs: smooth pill crossfade, subtle unselected hover, Safari close-X fade/scale */
+  #tabbrowser-tabs[orient="horizontal"] .tab-background {
+    transition: background-color 150ms cubic-bezier(.22,1,.36,1), outline-color 150ms ease, box-shadow 150ms ease !important;
+  }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([visuallyselected]):hover .tab-background {
+    background-color: light-dark(rgb(0 0 0 / 5%), rgb(255 255 255 / 8%)) !important;
+  }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]) .tab-close-button {
+    border-radius: 999px !important;
+    opacity: 0;
+    transform: scale(0.84);
+    transition: opacity 130ms ease-out, transform 140ms cubic-bezier(.22,1,.36,1), background-color 110ms ease !important;
+  }
+  #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]):is(:hover, :focus-within) .tab-close-button {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  /* 5. Arrow panels, menus & find bar: sleek Tahoe pop-in & slide-up */
+  @keyframes tahoe-popup-in {
+    from { opacity: 0; transform: translateY(-4px) scale(0.975); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  panel[type="arrow"][panelopen],
+  menupopup[panelopen] {
+    transform-origin: top center;
+    animation: tahoe-popup-in 155ms cubic-bezier(.22,1,.36,1) both;
+  }
+  menupopup :is(menuitem, menu) {
+    border-radius: 6px !important;
+    transition: background-color 85ms ease-out !important;
+  }
+  menupopup :is(menuitem, menu)[_moz-menuactive="true"]:not([disabled="true"]) {
+    background-color: #0058d0 !important;
+    color: #ffffff !important;
+  }
+
+  @keyframes tahoe-findbar-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  findbar:not([hidden]) {
+    animation: tahoe-findbar-in 180ms cubic-bezier(.22,1,.36,1) both;
+  }
+
+  @keyframes tahoe-sidebar-in {
+    from { opacity: 0.4; transform: translateX(-10px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  #sidebar-box:not([hidden]) {
+    animation: tahoe-sidebar-in 190ms cubic-bezier(.22,1,.36,1) both;
+  }
+}
+
+/* Tahoe Standard toolbar glass. Keep the page and focused controls opaque. */
+@media (min-width:740px) and (forced-colors:none) and (prefers-reduced-transparency:no-preference) {
+  #main-window:not([uidensity],[privatebrowsingmode],[inFullscreen],[customizing],[verticaltabs],[chromehidden~="toolbar"])
+  #navigator-toolbox:has(> #TabsToolbar:not([collapsed="true"],[hidden]) #tabbrowser-tabs[orient="horizontal"]) {
+    background: linear-gradient(to bottom, rgb(255 255 255 / 10%), transparent 72%),
+      light-dark(rgb(249 250 253 / 56%),rgb(25 27 32 / 55%)) !important;
+    box-shadow: inset 0 1px rgb(255 255 255 / 18%), inset 0 -1px rgb(255 255 255 / 6%) !important;
+    &::before { content:none !important; }
+    > #nav-bar, > #TabsToolbar { background:transparent !important; }
   }
 }

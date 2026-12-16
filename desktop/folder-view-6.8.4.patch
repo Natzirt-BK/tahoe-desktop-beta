@@ -1,0 +1,22 @@
+diff --git a/FolderViewLayer.qml b/FolderViewLayer.qml
+index 02c7491..432b6bd 100644
+--- a/FolderViewLayer.qml
++++ b/FolderViewLayer.qml
+@@ -213,7 +213,6 @@ FocusScope {
+         isRootView: Plasmoid.isContainment
+         positionerApplet: Plasmoid
+ 
+-        url: Plasmoid.configuration.url
+         locked: (Plasmoid.configuration.locked || !Plasmoid.isContainment || folderViewLayerComponent.lockedByKiosk)
+         filterMode: Plasmoid.configuration.filterMode
+         filterPattern: Plasmoid.configuration.filterPattern
+@@ -228,6 +227,9 @@ FocusScope {
+         }
+ 
+         Component.onCompleted: {
++            // Register the containment and its screen before listing the directory.
++            // Otherwise unmapped desktop items can be filtered out at startup.
++            folderView.url = Qt.binding(() => Plasmoid.configuration.url);
+             folderView.sortMode = Plasmoid.configuration.sortMode;
+         }
+     }

@@ -5,13 +5,18 @@ A macOS-inspired dock, window decorations, file manager and Firefox theme for KD
 | Component | What you can try | Validation on CachyOS |
 | --- | --- | --- |
 | [Dock](dock) | Magnification, application groups, folder popups and launch feedback | Native plugin built and 18 tests passed |
-| [Desktop](desktop) | Rounded window decorations, glass region helper and KWin scripts | Both native plugins built and their two geometry tests passed |
+| [Desktop](desktop) | Unified Finder frame, glass region helper, KWin scripts and a Folder View fix | Two native geometry tests passed. New folders appeared on both Plasma desktops after a shell restart |
 | [Finder](finder) | Dolphin toolbar, sidebar, columns, gallery and list changes | Verified cleanly against Dolphin 26.12.0 and KIO 6.33.0 (Plasma 6.8.4) |
-| [Firefox](firefox/chrome) | Standard toolbar, tab transitions, start page and Firefox View cards | Firefox 162 passed overview layout, search, switching, close and audio checks |
+| [Firefox](firefox/chrome) | Toolbar, tab and address bar animations, start page and Firefox View cards | Verified the address bar transition, navigation icon and start page gradient on Firefox 162 |
+| [Konsole](desktop/konsole) | Dark, translucent terminal profile | A new Konsole session loaded the profile with MesloLGS Nerd Font |
+
+## December 15 update
+
+The Finder patches now include the latest Dolphin 26.12.0 and KIO 6.33.0 changes. The KWin decoration recognizes the custom Finder executable and lets its toolbar provide the window buttons. A separate [Folder View patch](desktop/folder-view-6.8.4.patch) fixes new desktop items disappearing after Plasma starts. Firefox adds address bar, tab and menu transitions with reduced-motion support.
 
 ## Build and test
 
-Use a separate Plasma session or test account. These commands run from the repository root and do not install anything into the system. Use a matching Plasma 6 development environment with CMake, a C++20 compiler, Qt 6 Quick, QML, DBus and Test, KDE Frameworks 6 Service, Solid, I18n, KIO, WindowSystem and CoreAddons, and KDecoration3.
+Use a separate Plasma session or test account. These commands run from the repository root and do not install anything into the system. Use a matching Plasma 6 development environment with CMake, a C++20 compiler, Qt 6 Quick, Widgets, QML, DBus and Test, KDE Frameworks 6 Service, Solid, I18n, KIO, WindowSystem, Config and CoreAddons, KDecoration3 and matching KWin development headers.
 
 ```sh
 for component in desktop/native-decoration desktop/control-glass dock/native; do
@@ -35,6 +40,24 @@ kpackagetool6 --type Plasma/Applet --install "$PWD/build/widget"
 Remove the widget from your panel before uninstalling it with `kpackagetool6 --type Plasma/Applet --remove org.kde.plasma.macosdock`. The package shares its ID with the upstream Dock. This beta uses system Trash icons.
 
 The decoration and control glass modules are developer builds. The latter needs a compatible panel integration. The optional [Glass effect](https://github.com/4v3ngR/kwin-effects-glass) is a separate project and needs to match your KWin version. Each KWin script under `desktop/kwin` has its own metadata and can be evaluated independently.
+
+The native decoration uses internal KWin interfaces. It was built on KWin 6.8.4. Rebuild it against the installed KWin version after upgrades. To use Finder’s in-window controls, see the [stable executable path](finder/README.md). The green button requests fullscreen on supported windows. Hold Alt while clicking to toggle maximization.
+
+## Check the Folder View patch
+
+The patch targets Plasma Desktop 6.8.4. These commands modify a temporary copy of the installed file. Check your distribution’s path first.
+
+```sh
+patch_file="$PWD/desktop/folder-view-6.8.4.patch"
+work=$(mktemp -d) || exit 1
+cp /usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml "$work/" || exit 1
+(
+    cd "$work" || exit 1
+    git apply --check "$patch_file" && git apply "$patch_file" && git apply --reverse "$patch_file"
+)
+```
+
+To try it in a test session, apply the patch from the directory containing your staged `FolderViewLayer.qml` before packaging the widget. After a fresh Plasma Shell start, create and remove an empty folder on the desktop. Confirm the icon appears and disappears. Existing icons alone can hide this issue.
 
 ## Firefox
 
