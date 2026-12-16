@@ -247,7 +247,8 @@ Window {
 
                 QQC2.Label {
                     text: i18n("Installed apps (%1)", root.appsModel.count)
-                    font.bold: true
+                    font.family: "SF Pro Text"
+                    font.weight: Font.DemiBold
                 }
 
                 ListView {
@@ -341,7 +342,8 @@ Window {
                     QQC2.Label {
                         Layout.fillWidth: true
                         text: i18n("To add (%1)", root.selected.length)
-                        font.bold: true
+                        font.family: "SF Pro Text"
+                        font.weight: Font.DemiBold
                     }
                     QQC2.Button {
                         text: i18n("New Group")
@@ -509,7 +511,8 @@ Window {
                 QQC2.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    font.bold: true
+                    font.family: "SF Pro Text"
+                    font.weight: Font.DemiBold
                     text: i18n("Put all %1 apps into one group?", root.selected.length)
                 }
                 QQC2.TextField {

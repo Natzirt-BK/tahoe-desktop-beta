@@ -49,8 +49,8 @@ Item {
             anchors.fill: parent
             radius: height / 2
             color: "#ff3b30"
-            border.color: Qt.rgba(1, 1, 1, 0.9)
-            border.width: Math.max(1, Math.round(badge.height / 14))
+            border.color: Qt.rgba(1, 1, 1, 0.24)
+            border.width: 1
 
             // Appears with a small overshoot, like a native macOS badge.
             scale: badge.visible ? 1 : 0.5
@@ -68,7 +68,8 @@ Item {
             anchors.centerIn: parent
             text: root.label
             color: "white"
-            font.bold: true
+            font.family: "SF Pro Text"
+            font.weight: Font.Bold
             font.pixelSize: Math.round(badge.height * 0.58)
             renderType: Text.NativeRendering
         }

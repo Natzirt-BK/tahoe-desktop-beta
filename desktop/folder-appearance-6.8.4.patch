@@ -1,0 +1,133 @@
+diff --git a/FolderItemDelegate.qml b/FolderItemDelegate.qml
+index 2676cea..7ee84ce 100644
+--- a/FolderItemDelegate.qml
++++ b/FolderItemDelegate.qml
+@@ -28,4 +28,5 @@ Item {
+     required property int index
+     required property string size
++    required property string url
+     required property string linkDestinationUrl
+     required property string type
+@@ -110,4 +111,5 @@ Item {
+             anchors.fill: parent
+ 
++            readonly property bool isDesktopIcon: main.isOnRootView && !root.useListViewMode
+             readonly property bool hovered: (main.GridView.view.hoveredItem === main)
+             readonly property Item selectionButton: selectionButtonComponent.createObject(actions) as FolderItemActionButton
+@@ -137,5 +139,5 @@ Item {
+                         }
+ 
+-                        if (Plasmoid.configuration.popups && !root.useListViewMode) {
++                        if (!impl.isDesktopIcon && Plasmoid.configuration.popups && !root.useListViewMode) {
+                             popupButton = popupButtonComponent.createObject(actions);
+                         }
+@@ -166,5 +168,6 @@ Item {
+                 anchors.fill: impl
+ 
+-                active: (Plasmoid.configuration.toolTips || label.truncated)
++                active: !impl.isDesktopIcon
++                        && (Plasmoid.configuration.toolTips || label.truncated)
+                         && impl.popupDialog === null
+                         && !main.blank
+@@ -238,5 +241,5 @@ Item {
+ 
+                 sourceComponent: frameComponent
+-                active: impl.hovered || main.selected
++                active: impl.isDesktopIcon ? false : (impl.hovered || main.selected)
+                 asynchronous: true
+ 
+@@ -255,6 +258,38 @@ Item {
+                 height: root.useListViewMode
+                                 ? parent.height
+-                                // the smallSpacings are for padding
+-                                : icon.height + label.implicitHeight + (Kirigami.Units.smallSpacing * 3)
++                                // the smallSpacings are for padding (+6 px desktop gap between icon plate and filename pill)
++                                : icon.height + label.implicitHeight + (Kirigami.Units.smallSpacing * 3) + (impl.isDesktopIcon ? 6 : 0)
++
++                // macOS Tahoe Desktop two-part selection:
++                // 1) Frosted dark rounded-square plate tightly around the icon only
++                Rectangle {
++                    id: desktopIconSelectionPlate
++                    visible: impl.isDesktopIcon && main.selected
++                    z: 1
++                    readonly property real pw: icon.paintedWidth > 0 ? icon.paintedWidth : Math.min(icon.width, icon.height)
++                    readonly property real ph: icon.paintedHeight > 0 ? icon.paintedHeight : icon.height
++                    width: Math.min(parent.width, Math.round(pw + 10))
++                    height: Math.round(ph + 8)
++                    anchors.horizontalCenter: icon.horizontalCenter
++                    anchors.verticalCenter: icon.verticalCenter
++                    radius: 7
++                    color: Window.active ? Qt.rgba(0, 0, 0, 0.34) : Qt.rgba(0, 0, 0, 0.24)
++                    border.width: 1
++                    border.color: Window.active ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(1, 1, 1, 0.16)
++                }
++
++                // 2) Snug macOS Tahoe Blue filename pill hugging only the text
++                Rectangle {
++                    id: desktopLabelSelectionPill
++                    visible: impl.isDesktopIcon && main.selected && !label.renaming
++                    z: 1
++                    width: Math.min(frameLoader.width, Math.ceil(label.paintedWidth) + 12)
++                    height: Math.ceil(label.paintedHeight) + 4
++                    anchors.horizontalCenter: label.horizontalCenter
++                    anchors.verticalCenter: label.verticalCenter
++                    radius: 4.5
++                    readonly property bool darkDesktop: Kirigami.Theme.backgroundColor.hslLightness < 0.5
++                    color: Window.active ? (darkDesktop ? "#0058D0" : "#0066FF") : (darkDesktop ? "#464749" : "#8E8E93")
++                }
+ 
+                 Kirigami.Icon {
+@@ -326,5 +361,5 @@ Item {
+                             }
+                             PropertyChanges {
+-                                label.anchors.topMargin: Kirigami.Units.smallSpacing
++                                label.anchors.topMargin: impl.isDesktopIcon ? 10 : Kirigami.Units.smallSpacing
+                                 label.width: label.parent.width - Kirigami.Units.smallSpacing
+                                 label.maximumLineCount: label.Plasmoid.configuration.textLines
+@@ -364,8 +399,11 @@ Item {
+                     }
+                     visible: !renaming
+-                    renderShadow: main.isOnRootView && !renaming
++                    renderShadow: main.isOnRootView && !renaming && !(impl.isDesktopIcon && main.selected)
+                     opacity: main.isHidden ? 0.6 : 1
+ 
+                     text: main.displayWrapped
++                    font.family: impl.isDesktopIcon ? "SF Pro Text" : Kirigami.Theme.defaultFont.family
++                    font.pixelSize: impl.isDesktopIcon ? 12 : Kirigami.Theme.defaultFont.pixelSize
++                    font.weight: impl.isDesktopIcon ? Font.Medium : Font.Normal
+                     font.italic: main.isLink
+                     wrapMode: (maximumLineCount === 1) ? Text.NoWrap : Text.Wrap
+@@ -391,5 +429,5 @@ Item {
+ 
+                     FolderItemActionButton {
+-                        visible: impl.hovered && Plasmoid.configuration.selectionMarkers && Application.styleHints.singleClickActivation
++                        visible: !impl.isDesktopIcon && impl.hovered && Plasmoid.configuration.selectionMarkers && Application.styleHints.singleClickActivation
+                         element: main.selected ? "remove" : "add"
+ 
+diff --git a/RenameEditor.qml b/RenameEditor.qml
+index fd154c1..0387ac0 100644
+--- a/RenameEditor.qml
++++ b/RenameEditor.qml
+@@ -46,11 +46,17 @@ PlasmaComponents.ScrollView {
+         Kirigami.SpellCheck.enabled: false
+ 
+-        color: Kirigami.Theme.textColor
++        readonly property bool darkTheme: Kirigami.Theme.backgroundColor.hslLightness < 0.5
++        font.family: (!root.useListViewMode && !root.inPanel) ? "SF Pro Text" : Kirigami.Theme.defaultFont.family
++        font.pixelSize: (!root.useListViewMode && !root.inPanel) ? 12 : Kirigami.Theme.defaultFont.pixelSize
++        font.weight: (!root.useListViewMode && !root.inPanel) ? Font.Medium : Font.Normal
++        color: (!root.useListViewMode && !root.inPanel) ? (darkTheme ? "#FFFFFF" : "#1D1D1F") : Kirigami.Theme.textColor
++        selectionColor: darkTheme ? "#0058D0" : "#0066FF"
++        selectedTextColor: "#FFFFFF"
+ 
+         background: Rectangle {
+-            color: Kirigami.Theme.backgroundColor
+-            radius: Kirigami.Units.cornerRadius
+-            border.color: Kirigami.Theme.highlightColor
+-            border.width: 1
++            color: (!root.useListViewMode && !root.inPanel) ? (editor.darkTheme ? "#E61E1F22" : "#F2FFFFFF") : Kirigami.Theme.backgroundColor
++            radius: (!root.useListViewMode && !root.inPanel) ? 4 : Kirigami.Units.cornerRadius
++            border.color: (!root.useListViewMode && !root.inPanel) ? (editor.darkTheme ? "#0A84FF" : "#0066FF") : Kirigami.Theme.highlightColor
++            border.width: (!root.useListViewMode && !root.inPanel) ? 2 : 1
+         }
+ 

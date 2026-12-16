@@ -80,8 +80,11 @@ Item {
             id: appTitle
 
             text: root.appName
+            font.family: "SF Pro Text"
+            font.pixelSize: 13
             font.bold: root.hasThumbnails
             font.weight: root.hasThumbnails ? Font.Bold : Font.Medium
+            color: Kirigami.Theme.backgroundColor.hslLightness < 0.5 ? "#FFFFFF" : "#1D1D1F"
             visible: root.appName.length > 0
             elide: Text.ElideRight
             Layout.maximumWidth: root.maximumPreviewWidth

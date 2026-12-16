@@ -80,7 +80,7 @@ index 6ed7831..e64570e 100644
      // This is updated live in DolphinMainWindow::slotSelectionChanged but there can
      // be situations where there are no selected items.
 diff --git a/src/dolphinmainwindow.cpp b/src/dolphinmainwindow.cpp
-index 3afac5b..131ddfa 100644
+index 3afac5b..ad133ff 100644
 --- a/src/dolphinmainwindow.cpp
 +++ b/src/dolphinmainwindow.cpp
 @@ -1,3 +1,4 @@
@@ -128,7 +128,7 @@ index 3afac5b..131ddfa 100644
  #include <QtConcurrentRun>
  #include <dolphindebug.h>
  
-@@ -216,7 +226,356 @@ DolphinMainWindow::DolphinMainWindow()
+@@ -216,7 +226,360 @@ DolphinMainWindow::DolphinMainWindow()
      setupFileItemActions();
  
      const bool usePhoneUi{KRuntimePlatform::runtimePlatform().contains(QLatin1String("phone"))};
@@ -141,7 +141,7 @@ index 3afac5b..131ddfa 100644
 +        auto *main = toolBar();
 +        main->setMovable(false);
 +        main->setFloatable(false);
-+        main->setFixedHeight(54);
++        main->setFixedHeight(52);
 +        main->setIconSize(QSize(17,17));
 +        auto *startInset = new QWidget(main);
 +        startInset->setFixedSize(9, 1);
@@ -156,7 +156,7 @@ index 3afac5b..131ddfa 100644
 +        frameTools->setWindowTitle(i18n("Window Controls"));
 +        frameTools->setMovable(false);
 +        frameTools->setFloatable(false);
-+        frameTools->setFixedHeight(54);
++        frameTools->setFixedHeight(52);
 +        frameTools->setStyleSheet(QStringLiteral("QToolBar { padding:0; margin:0; border:0; spacing:0; }"));
 +        frameTools->layout()->setContentsMargins(0,0,0,0);
 +        auto *toggle = actionCollection()->action(QStringLiteral("show_places_panel"));
@@ -192,19 +192,22 @@ index 3afac5b..131ddfa 100644
 +                icon("hamburger_menu", FinderHeader::Symbol::More);
 +                auto *dock = m_placesPanel->parentWidget();
 +                dock->setStyleSheet(QStringLiteral("QDockWidget#placesDock {background:%1;border:0;}").arg(surface.name()));
-+                dock->setContentsMargins(5, 0, 2, 5);
++                dock->setContentsMargins(6, 0, 2, 6);
 +                const QString sidebarRim = dark ? QStringLiteral("rgba(255,255,255,18)") : QStringLiteral("rgba(0,0,0,18)");
 +                const QString sbThumb = dark ? QStringLiteral("#7B7B7B") : QStringLiteral("rgba(0,0,0,88)");
 +                const QString sbHover = dark ? QStringLiteral("#9A9A9C") : QStringLiteral("rgba(0,0,0,128)");
++                const QString sbPress = dark ? QStringLiteral("#B4B5B7") : QStringLiteral("rgba(0,0,0,160)");
 +                const QString sbFg = dark ? QStringLiteral("#ECECEE") : QStringLiteral("#1D1D1F");
 +                m_placesPanel->setStyleSheet(QStringLiteral(
-+                    "KFilePlacesView {background:%1;color:%5;border:1px solid %2;border-top:0;border-bottom-left-radius:16px;border-bottom-right-radius:16px;outline:0;font-family:\"SF Pro Text\";font-size:13px;font-weight:400;}"
-+                    "KFilePlacesView QScrollBar:vertical {background:transparent;width:15px;margin:6px 2px;}"
-+                    "KFilePlacesView QScrollBar::handle:vertical {background:%3;min-height:36px;border-radius:5px;}"
++                    "KFilePlacesView {background:%1;color:%5;border:1px solid %2;border-top:0;border-bottom-left-radius:16px;border-bottom-right-radius:16px;outline:0;font-family:\"SF Pro Text\";font-size:13px;font-weight:500;}"
++                    "KFilePlacesView::corner {background:transparent;border:none;}"
++                    "KFilePlacesView QScrollBar:vertical {background:transparent;width:15px;margin:8px 3px 12px 2px;border:none;}"
++                    "KFilePlacesView QScrollBar::handle:vertical {background:%3;min-height:36px;border-radius:5px;border:none;}"
 +                    "KFilePlacesView QScrollBar::handle:vertical:hover {background:%4;}"
++                    "KFilePlacesView QScrollBar::handle:vertical:pressed {background:%6;}"
 +                    "KFilePlacesView QScrollBar::add-line:vertical,KFilePlacesView QScrollBar::sub-line:vertical {height:0;border:none;background:none;}"
 +                    "KFilePlacesView QScrollBar::add-page:vertical,KFilePlacesView QScrollBar::sub-page:vertical {background:transparent;}")
-+                    .arg(sidebar, sidebarRim, sbThumb, sbHover, sbFg));
++                    .arg(sidebar, sidebarRim, sbThumb, sbHover, sbFg, sbPress));
 +                if (m_tabWidget && m_tabWidget->tabBar()) {
 +                    const QString tabTrack = dark ? QStringLiteral("#2C2D2D") : QStringLiteral("#EBEBEF");
 +                    const QString tabRim = dark ? QStringLiteral("#3A3B3B") : QStringLiteral("#D8D8DC");
@@ -215,6 +218,7 @@ index 3afac5b..131ddfa 100644
 +                    const QString tabSelFg = dark ? QStringLiteral("#FFFFFF") : QStringLiteral("#1D1D1F");
 +                    const QString plusBg = dark ? QStringLiteral("#292A2A") : QStringLiteral("#F0F0F3");
 +                    const QString plusRim = dark ? QStringLiteral("#3E4141") : QStringLiteral("#D4D4D8");
++                    m_tabWidget->setStyleSheet(QStringLiteral("QTabWidget::pane { border: 0; } QTabWidget::tab-bar { alignment: left; left: 6px; }"));
 +                    m_tabWidget->tabBar()->setStyleSheet(QStringLiteral(
 +                        "QTabBar {background:%1; qproperty-drawBase:0; border:0;}"
 +                        "QTabBar::tab {background:%2; color:%7; border:1px solid %3; border-radius:14px; height:28px; margin:4px 3px 6px 3px; padding:0 12px; font-family:\"SF Pro Text\"; font-size:12px;}"
@@ -485,7 +489,7 @@ index 3afac5b..131ddfa 100644
      stateChanged(QStringLiteral("new_file"));
  
      QClipboard *clipboard = QApplication::clipboard();
-@@ -279,6 +638,19 @@ DolphinMainWindow::DolphinMainWindow()
+@@ -279,6 +642,19 @@ DolphinMainWindow::DolphinMainWindow()
  
  DolphinMainWindow::~DolphinMainWindow()
  {
@@ -505,7 +509,7 @@ index 3afac5b..131ddfa 100644
      // This fixes a crash on Wayland when closing the mainwindow while another dialog is open.
      disconnect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &DolphinMainWindow::updatePasteAction);
  
-@@ -610,7 +982,10 @@ bool DolphinMainWindow::event(QEvent *event)
+@@ -610,7 +986,10 @@ bool DolphinMainWindow::event(QEvent *event)
  {
      if (event->type() == QEvent::ShortcutOverride) {
          const QKeyEvent *keyEvent = static_cast<QKeyEvent *>(event);
@@ -517,7 +521,7 @@ index 3afac5b..131ddfa 100644
              event->accept();
              return true;
          }
-@@ -805,6 +1180,7 @@ void DolphinMainWindow::setSessionAutoSaveEnabled(bool enable)
+@@ -805,6 +1184,7 @@ void DolphinMainWindow::setSessionAutoSaveEnabled(bool enable)
  
          connect(m_tabWidget, &DolphinTabWidget::urlChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
          connect(m_tabWidget, &DolphinTabWidget::tabCountChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
@@ -525,7 +529,7 @@ index 3afac5b..131ddfa 100644
          connect(m_tabWidget, &DolphinTabWidget::activeViewChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
          connect(m_tabWidget, &DolphinTabWidget::tabPinStateChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
      } else if (m_sessionSaveTimer) {
-@@ -1634,6 +2010,11 @@ void DolphinMainWindow::updateHamburgerMenu()
+@@ -1634,6 +2014,11 @@ void DolphinMainWindow::updateHamburgerMenu()
              && !toolbarActions.contains(ac->action(QStringLiteral("view_settings"))))) {
          menu->addAction(ac->action(QStringLiteral("view_mode")));
      }
@@ -537,7 +541,7 @@ index 3afac5b..131ddfa 100644
      if (!toolBar()->isVisible() || !toolbarActions.contains(ac->action(QStringLiteral("view_settings")))) {
          menu->addAction(ac->action(QStringLiteral("show_hidden_files")));
          menu->addAction(ac->action(QStringLiteral("sort")));
-@@ -1822,6 +2203,17 @@ void DolphinMainWindow::setupActions()
+@@ -1822,6 +2207,17 @@ void DolphinMainWindow::setupActions()
  {
      auto hamburgerMenuAction = KStandardAction::hamburgerMenu(nullptr, nullptr, actionCollection());
  
@@ -555,7 +559,7 @@ index 3afac5b..131ddfa 100644
      // setup 'File' menu
      m_newFileMenu = new DolphinNewFileMenu(nullptr, nullptr, this);
      actionCollection()->addAction(QStringLiteral("new_menu"), m_newFileMenu);
-@@ -2120,6 +2512,66 @@ void DolphinMainWindow::setupActions()
+@@ -2120,6 +2516,66 @@ void DolphinMainWindow::setupActions()
      actionCollection()->setDefaultShortcut(editableLocation, Qt::Key_F6);
      connect(editableLocation, &KToggleAction::triggered, this, &DolphinMainWindow::toggleEditLocation);
  
@@ -622,7 +626,7 @@ index 3afac5b..131ddfa 100644
      QAction *replaceLocation = actionCollection()->addAction(QStringLiteral("replace_location"));
      replaceLocation->setText(i18nc("@action:inmenu Navigation Bar", "Replace Location"));
      // i18n: "enter" is used both in the meaning of "writing" and "going to" a new location here.
-@@ -2209,6 +2661,36 @@ void DolphinMainWindow::setupActions()
+@@ -2209,6 +2665,36 @@ void DolphinMainWindow::setupActions()
                                      "has their own <filename>Home</filename> that contains their personal files, "
                                      "as well as hidden folders for their applications' data and configuration files."));
  
@@ -659,7 +663,7 @@ index 3afac5b..131ddfa 100644
      // setup 'Tools' menu
      QAction *compareFiles = actionCollection()->addAction(QStringLiteral("compare_files"));
      compareFiles->setText(i18nc("@action:inmenu Tools", "Compare Files"));
-@@ -2398,7 +2880,11 @@ void DolphinMainWindow::setupDockWidgets()
+@@ -2398,7 +2884,11 @@ void DolphinMainWindow::setupDockWidgets()
      InformationPanel *infoPanel = new InformationPanel(infoDock);
      infoPanel->setCustomContextMenuActions({lockLayoutAction});
      connect(infoPanel, &InformationPanel::urlActivated, this, &DolphinMainWindow::handleUrl);
@@ -672,7 +676,7 @@ index 3afac5b..131ddfa 100644
  
      createPanelAction(QIcon::fromTheme(QStringLiteral("documentinfo")), Qt::Key_F11, infoDock, QStringLiteral("show_information_panel"));
  
-@@ -2827,6 +3313,17 @@ void DolphinMainWindow::refreshViews()
+@@ -2827,6 +3317,17 @@ void DolphinMainWindow::refreshViews()
  
  void DolphinMainWindow::connectViewSignals(DolphinViewContainer *container)
  {
@@ -814,7 +818,7 @@ index 40fb930..075863b 100644
              }
          }
 diff --git a/src/dolphintabbar.cpp b/src/dolphintabbar.cpp
-index d6d0ff5..279c340 100644
+index d6d0ff5..8577964 100644
 --- a/src/dolphintabbar.cpp
 +++ b/src/dolphintabbar.cpp
 @@ -74,8 +74,9 @@ QSize DolphinTabBar::tabSizeHint(int index) const
@@ -823,13 +827,32 @@ index d6d0ff5..279c340 100644
          QSize defaultSize = QTabBar::tabSizeHint(index);
 -        const int buttonSpace = (m_newTabButton && m_newTabButton->isVisible()) ? m_newTabButton->width() : 0;
 -        defaultSize.setWidth(qMax(25, (width() - buttonSpace) / count()));
-+        const int buttonSpace = (m_newTabButton && m_newTabButton->isVisible()) ? 44 : 16;
-+        defaultSize.setWidth(qMax(60, (width() - buttonSpace - 10) / count()));
++        const int buttonSpace = (m_newTabButton && m_newTabButton->isVisible()) ? 42 : 12;
++        defaultSize.setWidth(qMax(60, (width() - buttonSpace - 8) / count()));
 +        defaultSize.setHeight(38);
          return defaultSize;
      }
      return QTabBar::tabSizeHint(index);
-@@ -579,18 +580,19 @@ void DolphinTabBar::updateNewTabButtonGeometry()
+@@ -428,7 +429,7 @@ void DolphinTabBar::slotTabBarChanged()
+         setExpanding(false);
+         setUsesScrollButtons(true);
+     } else if (GeneralSettings::tabStyle() == GeneralSettings::EnumTabStyle::FullWidth) {
+-        setExpanding(true);
++        setExpanding(false);
+         setUsesScrollButtons(false);
+     } else {
+         setExpanding(false);
+@@ -487,6 +488,9 @@ void DolphinTabBar::setNewTabButtonVisible(bool visible)
+ 
+ void DolphinTabBar::resizeEvent(QResizeEvent *event)
+ {
++    if (GeneralSettings::tabStyle() == GeneralSettings::EnumTabStyle::FullWidth) {
++        updateGeometry();
++    }
+     QTabBar::resizeEvent(event);
+     updateNewTabButtonGeometry();
+ }
+@@ -579,18 +583,19 @@ void DolphinTabBar::updateNewTabButtonGeometry()
      }
  
      const QRect lastTabRect = tabRect(count() - 1);
@@ -1438,10 +1461,10 @@ index 0000000..0b10dca
 +}
 diff --git a/src/finderwindowheader.h b/src/finderwindowheader.h
 new file mode 100644
-index 0000000..4b4ef5a
+index 0000000..038fea6
 --- /dev/null
 +++ b/src/finderwindowheader.h
-@@ -0,0 +1,991 @@
+@@ -0,0 +1,1001 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +#pragma once
 +
@@ -1527,7 +1550,7 @@ index 0000000..4b4ef5a
 +    enum Kind { Close, Minimize, FullScreen };
 +    TrafficLight(Kind kind, QWidget *parent) : QAbstractButton(parent), kind(kind)
 +    {
-+        setFixedSize(23, 40);
++        setFixedSize(23, 22);
 +        const QString label = kind == Close ? tr("Close") : kind == Minimize ? tr("Minimize") : tr("Full Screen");
 +        setAccessibleName(label);
 +        setToolTip(label);
@@ -1551,27 +1574,34 @@ index 0000000..4b4ef5a
 +        p.setRenderHint(QPainter::Antialiasing);
 +        p.translate(width() / 2, height() / 2.);
 +        const bool hovered = parentWidget()->underMouse();
-+        const QColor colors[] = { QColor("#fe5c60"), QColor("#fac800"), QColor("#35c759") };
 +        const bool dark = palette().color(QPalette::Window).lightnessF() < .5;
-+        const QColor inactive = dark ? QColor("#77777b") : QColor("#acaeb1");
-+        QColor fill = window()->isActiveWindow() || hovered ? colors[kind] : inactive;
++        const QColor darkColors[] = { QColor("#ee6a5f"), QColor("#f4c244"), QColor("#61c554") };
++        const QColor lightColors[] = { QColor("#ff5f57"), QColor("#febc2e"), QColor("#28c840") };
++        const QColor inactive = dark ? QColor("#4d4d50") : QColor("#c6c6c8");
++        const bool active = window()->isActiveWindow() || hovered;
++        QColor fill = active ? (dark ? darkColors[kind] : lightColors[kind]) : inactive;
 +        if (isDown()) fill = fill.darker(117);
 +        p.setBrush(fill);
-+        p.setPen(QPen(QColor(0,0,0,32), .65));
-+        p.drawEllipse(QPointF(0,0), 7, 7);
++        const QColor rim = active
++            ? (dark ? QColor(0, 0, 0, 48) : QColor(0, 0, 0, 36))
++            : (dark ? QColor(255, 255, 255, 16) : QColor(0, 0, 0, 22));
++        p.setPen(QPen(rim, .65));
++        p.drawEllipse(QPointF(0, 0), 7.0, 7.0);
 +        if (!hovered) return;
-+        p.scale(1.12, 1.12);
-+        p.setPen(QPen(QColor(35,28,30,196), 1.1, Qt::SolidLine, Qt::RoundCap));
++        const QColor glyphInks[] = { QColor(77, 0, 0, 204), QColor(94, 62, 0, 204), QColor(0, 77, 0, 204) };
++        const QColor glyphInk = glyphInks[kind];
 +        if (kind == Close) {
-+            p.drawLine(QPointF(-2.2,-2.2),QPointF(2.2,2.2));
-+            p.drawLine(QPointF(-2.2,2.2),QPointF(2.2,-2.2));
++            p.setPen(QPen(glyphInk, 1.35, Qt::SolidLine, Qt::RoundCap));
++            p.drawLine(QPointF(-2.5, -2.5), QPointF(2.5, 2.5));
++            p.drawLine(QPointF(-2.5, 2.5), QPointF(2.5, -2.5));
 +        } else if (kind == Minimize) {
-+            p.drawLine(QPointF(-3,0),QPointF(3,0));
++            p.setPen(QPen(glyphInk, 1.4, Qt::SolidLine, Qt::RoundCap));
++            p.drawLine(QPointF(-3.2, 0), QPointF(3.2, 0));
 +        } else {
-+            p.setBrush(p.pen().color());
++            p.setBrush(glyphInk);
 +            p.setPen(Qt::NoPen);
-+            p.drawPolygon(QPolygonF{QPointF(-3,-3),QPointF(1,-3),QPointF(-3,1)});
-+            p.drawPolygon(QPolygonF{QPointF(3,3),QPointF(-1,3),QPointF(3,-1)});
++            p.drawPolygon(QPolygonF{QPointF(-3.2, -3.2), QPointF(1.2, -3.2), QPointF(-3.2, 1.2)});
++            p.drawPolygon(QPolygonF{QPointF(3.2, 3.2), QPointF(-1.2, 3.2), QPointF(3.2, -1.2)});
 +        }
 +    }
 +private:
@@ -1751,16 +1781,16 @@ index 0000000..4b4ef5a
 +        const QRectF capsule = box.adjusted(first ? .5 : -radius, .5, last ? -.5 : radius, -.5);
 +        QLinearGradient rimGrad(capsule.topLeft(), capsule.bottomRight());
 +        if (dark) {
-+            rimGrad.setColorAt(0.0, QColor(255, 255, 255, 64));
-+            rimGrad.setColorAt(0.30, QColor(255, 255, 255, 32));
-+            rimGrad.setColorAt(0.75, QColor(255, 255, 255, 34));
-+            rimGrad.setColorAt(1.0, QColor(255, 255, 255, 58));
++            rimGrad.setColorAt(0.0, QColor(255, 255, 255, 52));
++            rimGrad.setColorAt(0.30, QColor(255, 255, 255, 26));
++            rimGrad.setColorAt(0.75, QColor(255, 255, 255, 28));
++            rimGrad.setColorAt(1.0, QColor(255, 255, 255, 48));
 +        } else {
 +            rimGrad.setColorAt(0.0, QColor(0, 0, 0, 32));
 +            rimGrad.setColorAt(1.0, QColor(0, 0, 0, 24));
 +        }
 +        p.setPen(QPen(QBrush(rimGrad), 1.0));
-+        p.setBrush(dark ? QColor("#272829") : QColor("#f8f8fa"));
++        p.setBrush(dark ? QColor("#252626") : QColor("#f8f8fa"));
 +        // Extend joined ends outside this widget's clip to form one continuous capsule.
 +        p.drawRoundedRect(capsule, radius, radius);
 +        p.setPen(Qt::NoPen);
@@ -1890,16 +1920,16 @@ index 0000000..4b4ef5a
 +        const QRectF capsule = box.adjusted(.5, .5, -.5, -.5);
 +        QLinearGradient rimGrad(capsule.topLeft(), capsule.bottomRight());
 +        if (dark) {
-+            rimGrad.setColorAt(0.0, QColor(255, 255, 255, 64));
-+            rimGrad.setColorAt(0.30, QColor(255, 255, 255, 32));
-+            rimGrad.setColorAt(0.75, QColor(255, 255, 255, 34));
-+            rimGrad.setColorAt(1.0, QColor(255, 255, 255, 58));
++            rimGrad.setColorAt(0.0, QColor(255, 255, 255, 52));
++            rimGrad.setColorAt(0.30, QColor(255, 255, 255, 26));
++            rimGrad.setColorAt(0.75, QColor(255, 255, 255, 28));
++            rimGrad.setColorAt(1.0, QColor(255, 255, 255, 48));
 +        } else {
 +            rimGrad.setColorAt(0.0, QColor(0, 0, 0, 32));
 +            rimGrad.setColorAt(1.0, QColor(0, 0, 0, 24));
 +        }
 +        p.setPen(QPen(QBrush(rimGrad), 1.0));
-+        QColor fill = dark ? QColor("#272829") : QColor("#f8f8fa");
++        QColor fill = dark ? QColor("#252626") : QColor("#f8f8fa");
 +        p.setBrush(fill);
 +        p.drawRoundedRect(capsule, radius, radius);
 +        if (button->isChecked() || button->isDown() || (button->isEnabled() && button->underMouse())) {
@@ -1975,17 +2005,17 @@ index 0000000..4b4ef5a
 +        const QRectF capsule = box.adjusted(m_leftEnd ? .5 : -radius, .5, m_rightEnd ? -.5 : radius, -.5);
 +        QLinearGradient rimGrad(capsule.topLeft(), capsule.bottomRight());
 +        if (dark) {
-+            rimGrad.setColorAt(0.0, QColor(255, 255, 255, 68));
-+            rimGrad.setColorAt(0.28, QColor(255, 255, 255, 34));
-+            rimGrad.setColorAt(0.50, QColor(255, 255, 255, 26));
-+            rimGrad.setColorAt(0.75, QColor(255, 255, 255, 38));
-+            rimGrad.setColorAt(1.0, QColor(255, 255, 255, 62));
++            rimGrad.setColorAt(0.0, QColor(255, 255, 255, 52));
++            rimGrad.setColorAt(0.28, QColor(255, 255, 255, 26));
++            rimGrad.setColorAt(0.50, QColor(255, 255, 255, 22));
++            rimGrad.setColorAt(0.75, QColor(255, 255, 255, 30));
++            rimGrad.setColorAt(1.0, QColor(255, 255, 255, 48));
 +        } else {
 +            rimGrad.setColorAt(0.0, QColor(0, 0, 0, 34));
 +            rimGrad.setColorAt(1.0, QColor(0, 0, 0, 26));
 +        }
 +        p.setPen(QPen(QBrush(rimGrad), 1.0));
-+        p.setBrush(dark ? QColor("#272829") : QColor("#f8f8fa"));
++        p.setBrush(dark ? QColor("#252626") : QColor("#f8f8fa"));
 +        p.drawRoundedRect(capsule, radius, radius);
 +
 +        // Concentric 4px-inset hover / pressed pill (never floods outer rim; disabled buttons never hover).
@@ -2000,26 +2030,26 @@ index 0000000..4b4ef5a
 +
 +        // Floating 20px center hairline divider (y=8..28 inside 36px pill, exact macOS Tahoe 26.7.4 metric).
 +        if (m_rightDivider) {
-+            p.setPen(QPen(dark ? QColor(QStringLiteral("#424344")) : QColor(0, 0, 0, 26), 1.0));
++            p.setPen(QPen(dark ? QColor(QStringLiteral("#404141")) : QColor(0, 0, 0, 26), 1.0));
 +            p.drawLine(QPointF(box.width() - 0.5, 8.0), QPointF(box.width() - 0.5, box.height() - 8.0));
 +        }
 +
 +        if (m_glyph == Glyph::Back || m_glyph == Glyph::Forward) {
-+            // Exact macOS Tahoe 26.7.4 Back/Forward chevron: 13.5px tall, 6.8px span, 2.05px bold rounded stroke.
++            // Exact macOS Tahoe 26.7.4 Back/Forward chevron: 12.4px optical height, 5.9px span, 1.8px rounded stroke.
 +            const QColor ink = button->isEnabled()
-+                ? (dark ? QColor(QStringLiteral("#FAFAFA")) : QColor(QStringLiteral("#2A2A2E")))
-+                : (dark ? QColor(QStringLiteral("#727374")) : QColor(QStringLiteral("#AEAEB2")));
++                ? (dark ? QColor(QStringLiteral("#F5F5F7")) : QColor(QStringLiteral("#2A2A2E")))
++                : (dark ? QColor(QStringLiteral("#686969")) : QColor(QStringLiteral("#AEAEB2")));
 +            p.setBrush(Qt::NoBrush);
-+            p.setPen(QPen(ink, 2.05, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
++            p.setPen(QPen(ink, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 +            const qreal cy = box.center().y();
-+            const qreal dy = 6.4;
++            const qreal dy = 5.7;
 +            if (m_glyph == Glyph::Back) {
-+                const qreal tipX = box.width() - 15.0; // symmetric 15px from center divider
-+                const qreal apexX = tipX - 6.6;
++                const qreal tipX = box.width() - 14.5; // symmetric 14.5px from center divider
++                const qreal apexX = tipX - 5.9;
 +                p.drawPolyline(QPolygonF{QPointF(tipX, cy - dy), QPointF(apexX, cy), QPointF(tipX, cy + dy)});
 +            } else {
-+                const qreal tipX = 14.5; // symmetric ~15px from center divider
-+                const qreal apexX = tipX + 6.6;
++                const qreal tipX = 14.0; // symmetric ~14.5px from center divider
++                const qreal apexX = tipX + 5.9;
 +                p.drawPolyline(QPolygonF{QPointF(tipX, cy - dy), QPointF(apexX, cy), QPointF(tipX, cy + dy)});
 +            }
 +            return true;
@@ -2084,9 +2114,9 @@ index 0000000..4b4ef5a
 +public:
 +    WindowTools(QWidget *panel, QAction *toggle, QWidget *parent) : QWidget(parent), panel(panel)
 +    {
-+        setFixedHeight(54);
++        setFixedHeight(52);
 +        auto *row = new QHBoxLayout(this);
-+        row->setContentsMargins(15,0,8,0);
++        row->setContentsMargins(14,0,8,2);
 +        row->setSpacing(0);
 +        auto *lights = new QWidget(this);
 +        auto *buttons = new QHBoxLayout(lights);
@@ -2136,7 +2166,7 @@ index 0000000..4b4ef5a
 +        const bool dark = palette().color(QPalette::Window).lightnessF() < .5;
 +        p.setPen(QPen(dark ? QColor(255, 255, 255, 18) : QColor(0, 0, 0, 18), 1));
 +        p.setBrush(material);
-+        p.drawRoundedRect(QRectF(5.5, 5.5, width()-8, height()+16), 16, 16);
++        p.drawRoundedRect(QRectF(6.5, 6.5, width()-9, height()+16), 16, 16);
 +    }
 +    bool eventFilter(QObject *object, QEvent *event) override
 +    {
@@ -2158,6 +2188,9 @@ index 0000000..4b4ef5a
 +            if (panel->isVisibleTo(window()) && !underMouse() && !sidebar->underMouse()) {
 +                return true;
 +            }
++        }
++        if (object == window() && (event->type() == QEvent::WindowActivate || event->type() == QEvent::WindowDeactivate)) {
++            for (auto *button : findChildren<QAbstractButton *>()) button->update();
 +        }
 +        if (object != panel && (event->type()==QEvent::Enter || event->type()==QEvent::Leave))
 +            for (auto *button : findChildren<QAbstractButton *>()) button->update();
@@ -2402,7 +2435,7 @@ index 0000000..4b4ef5a
 +        setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);
 +        QFont f(QStringLiteral("SF Pro Text"));
 +        f.setPixelSize(15);
-+        f.setWeight(QFont::DemiBold);
++        f.setWeight(QFont::Bold);
 +        setFont(f);
 +    }
 +    void setTitle(const QString &name)
@@ -2417,8 +2450,8 @@ index 0000000..4b4ef5a
 +    {
 +        QPainter p(this);
 +        const bool dark = palette().color(QPalette::Window).lightnessF() < 0.5;
-+        p.setPen(dark ? QColor(QStringLiteral("#FFFFFF")) : QColor(QStringLiteral("#1D1D1F")));
-+        const QRect area = rect().adjusted(14,0,-3,0);
++        p.setPen(dark ? QColor(QStringLiteral("#F2F2F4")) : QColor(QStringLiteral("#1D1D1F")));
++        const QRect area = rect().adjusted(12,0,-3,0);
 +        p.drawText(area, Qt::AlignLeft | Qt::AlignVCenter,fontMetrics().elidedText(title,Qt::ElideMiddle,area.width()));
 +    }
 +    void mousePressEvent(QMouseEvent *e) override
@@ -3698,7 +3731,7 @@ index 08fbb1f..cc5f1f2 100644
      int m_previewSize = 0;
      int m_iconSize = 0;
 diff --git a/src/views/dolphinview.cpp b/src/views/dolphinview.cpp
-index a034adf..7f92b97 100644
+index a034adf..92e1a94 100644
 --- a/src/views/dolphinview.cpp
 +++ b/src/views/dolphinview.cpp
 @@ -12,6 +12,9 @@
@@ -3755,7 +3788,7 @@ index a034adf..7f92b97 100644
  #include <QSize>
  #include <QTimer>
  #include <QToolTip>
-@@ -191,6 +207,23 @@ DolphinView::DolphinView(const QUrl &url, QWidget *parent, std::optional<Mode> i
+@@ -191,6 +207,27 @@ DolphinView::DolphinView(const QUrl &url, QWidget *parent, std::optional<Mode> i
      m_view->setEnlargeSmallPreviews(GeneralSettings::enlargeSmallPreviews());
  
      m_container = new KItemListContainer(controller, this);
@@ -3763,23 +3796,27 @@ index a034adf..7f92b97 100644
 +        const bool darkSb = palette().color(QPalette::Base).lightnessF() < 0.5;
 +        const QString thumb = darkSb ? QStringLiteral("#A1A2A2") : QStringLiteral("rgba(0,0,0,96)");
 +        const QString thumbHover = darkSb ? QStringLiteral("#BDBEC0") : QStringLiteral("rgba(0,0,0,140)");
++        const QString thumbPress = darkSb ? QStringLiteral("#D0D1D2") : QStringLiteral("rgba(0,0,0,175)");
 +        m_container->setStyleSheet(QStringLiteral(
-+            "QScrollBar:vertical {background:transparent; width:15px; margin:4px 2px;}"
-+            "QScrollBar::handle:vertical {background:%1; min-height:36px; border-radius:5px;}"
++            "QAbstractScrollArea::corner {background:transparent; border:none;}"
++            "QScrollBar:vertical {background:transparent; width:15px; margin:6px 3px 10px 2px; border:none;}"
++            "QScrollBar::handle:vertical {background:%1; min-height:36px; border-radius:5px; border:none;}"
 +            "QScrollBar::handle:vertical:hover {background:%2;}"
++            "QScrollBar::handle:vertical:pressed {background:%3;}"
 +            "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {height:0; border:none; background:none;}"
 +            "QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {background:transparent;}"
-+            "QScrollBar:horizontal {background:transparent; height:14px; margin:2px 6px;}"
-+            "QScrollBar::handle:horizontal {background:%1; min-width:36px; border-radius:5px;}"
++            "QScrollBar:horizontal {background:transparent; height:15px; margin:2px 10px 3px 6px; border:none;}"
++            "QScrollBar::handle:horizontal {background:%1; min-width:36px; border-radius:5px; border:none;}"
 +            "QScrollBar::handle:horizontal:hover {background:%2;}"
++            "QScrollBar::handle:horizontal:pressed {background:%3;}"
 +            "QScrollBar::add-line:horizontal,QScrollBar::sub-line:horizontal {width:0; border:none; background:none;}"
 +            "QScrollBar::add-page:horizontal,QScrollBar::sub-page:horizontal {background:transparent;}")
-+            .arg(thumb, thumbHover));
++            .arg(thumb, thumbHover, thumbPress));
 +    }
      m_container->installEventFilter(this);
  #ifndef QT_NO_ACCESSIBILITY
      m_view->setAccessibleParentsObject(m_container);
-@@ -315,7 +348,7 @@ void DolphinView::setActive(bool active)
+@@ -315,7 +352,7 @@ void DolphinView::setActive(bool active)
      updatePalette();
  
      if (active) {
@@ -3788,7 +3825,7 @@ index a034adf..7f92b97 100644
          Q_EMIT activated();
      }
  }
-@@ -325,6 +358,830 @@ bool DolphinView::isActive() const
+@@ -325,6 +362,830 @@ bool DolphinView::isActive() const
      return m_active;
  }
  
@@ -4619,7 +4656,7 @@ index a034adf..7f92b97 100644
  void DolphinView::setViewMode(Mode mode)
  {
      if (mode != m_mode) {
-@@ -347,6 +1204,31 @@ DolphinView::Mode DolphinView::viewMode() const
+@@ -347,6 +1208,31 @@ DolphinView::Mode DolphinView::viewMode() const
      return m_mode;
  }
  
@@ -4651,7 +4688,7 @@ index a034adf..7f92b97 100644
  void DolphinView::setSelectionModeEnabled(const bool enabled)
  {
      if (enabled) {
-@@ -470,6 +1352,15 @@ int DolphinView::itemsCount() const
+@@ -470,6 +1356,15 @@ int DolphinView::itemsCount() const
  
  KFileItemList DolphinView::selectedItems() const
  {
@@ -4667,7 +4704,7 @@ index a034adf..7f92b97 100644
      auto *selectionManager = activeSelectionManager();
      auto *model = activeModel();
  
-@@ -484,6 +1375,10 @@ KFileItemList DolphinView::selectedItems() const
+@@ -484,6 +1379,10 @@ KFileItemList DolphinView::selectedItems() const
  
  std::optional<KFileItem> DolphinView::firstSelectedItem() const
  {
@@ -4678,7 +4715,7 @@ index a034adf..7f92b97 100644
      auto *selectionManager = activeSelectionManager();
      if (selectionManager->selectedItems().count() == 1) {
          return {activeModel()->fileItem(selectionManager->selectedItems().first())};
-@@ -493,6 +1388,9 @@ std::optional<KFileItem> DolphinView::firstSelectedItem() const
+@@ -493,6 +1392,9 @@ std::optional<KFileItem> DolphinView::firstSelectedItem() const
  
  int DolphinView::selectedItemsCount() const
  {
@@ -4688,7 +4725,7 @@ index a034adf..7f92b97 100644
      return activeSelectionManager()->selectedItems().count();
  }
  
-@@ -510,6 +1408,10 @@ void DolphinView::markUrlAsCurrent(const QUrl &url)
+@@ -510,6 +1412,10 @@ void DolphinView::markUrlAsCurrent(const QUrl &url)
  
  void DolphinView::selectItems(const QRegularExpression &regexp, bool enabled)
  {
@@ -4699,7 +4736,7 @@ index a034adf..7f92b97 100644
      const KItemListSelectionManager::SelectionMode mode = enabled ? KItemListSelectionManager::Select : KItemListSelectionManager::Deselect;
      KItemListSelectionManager *selectionManager = m_container->controller()->selectionManager();
  
-@@ -743,7 +1645,17 @@ void DolphinView::requestStatusBarText()
+@@ -743,7 +1649,17 @@ void DolphinView::requestStatusBarText()
          m_statJobForStatusBarText->kill();
      }
  
@@ -4718,7 +4755,7 @@ index a034adf..7f92b97 100644
          int folderCount = 0;
          int fileCount = 0;
          KIO::filesize_t totalFileSize = 0;
-@@ -828,6 +1740,10 @@ void DolphinView::setUrl(const QUrl &url)
+@@ -828,6 +1744,10 @@ void DolphinView::setUrl(const QUrl &url)
          return;
      }
  
@@ -4729,7 +4766,7 @@ index a034adf..7f92b97 100644
      clearSelection();
  
      m_url = url;
-@@ -850,22 +1766,35 @@ void DolphinView::setUrl(const QUrl &url)
+@@ -850,22 +1770,35 @@ void DolphinView::setUrl(const QUrl &url)
      m_model->clear();
      applyViewProperties();
      loadDirectory(url);
@@ -4765,7 +4802,7 @@ index a034adf..7f92b97 100644
      m_selectJobCreatedItems = false;
      m_selectedUrls.clear();
      activeSelectionManager()->clearSelection();
-@@ -894,7 +1823,7 @@ void DolphinView::renameSelectedItems()
+@@ -894,7 +1827,7 @@ void DolphinView::renameSelectedItems()
          return;
      }
  
@@ -4774,7 +4811,7 @@ index a034adf..7f92b97 100644
          DolphinItemListView *view = activeItemListView();
          const int index = activeModel()->index(items.first());
  
-@@ -1291,17 +2220,39 @@ void DolphinView::slotItemsActivated(const KItemSet &indexes)
+@@ -1291,17 +2224,39 @@ void DolphinView::slotItemsActivated(const KItemSet &indexes)
  {
      Q_ASSERT(indexes.count() >= 2);
  
@@ -4817,7 +4854,7 @@ index a034adf..7f92b97 100644
              KStandardGuiItem::cancel(),
              QStringLiteral("ConfirmOpenManyFolders"));
          if (answer != KMessageBox::PrimaryAction && answer != KMessageBox::Continue) {
-@@ -1310,10 +2261,9 @@ void DolphinView::slotItemsActivated(const KItemSet &indexes)
+@@ -1310,10 +2265,9 @@ void DolphinView::slotItemsActivated(const KItemSet &indexes)
      }
  
      KFileItemList items;
@@ -4830,7 +4867,7 @@ index a034adf..7f92b97 100644
          const QUrl &url = openItemAsFolderUrl(item);
  
          if (!url.isEmpty()) {
-@@ -1729,6 +2679,8 @@ void DolphinView::slotJobResult(KJob *job)
+@@ -1729,6 +2683,8 @@ void DolphinView::slotJobResult(KJob *job)
  {
      if (job->error() && job->error() != KIO::ERR_USER_CANCELED) {
          Q_EMIT errorMessage(job->errorString(), job->error());
@@ -4839,7 +4876,7 @@ index a034adf..7f92b97 100644
      }
      if (!m_selectJobCreatedItems) {
          m_selectedUrls.clear();
-@@ -2137,6 +3089,10 @@ void DolphinView::slotDirectoryRedirection(const QUrl &oldUrl, const QUrl &newUr
+@@ -2137,6 +3093,10 @@ void DolphinView::slotDirectoryRedirection(const QUrl &oldUrl, const QUrl &newUr
  
  void DolphinView::updateSelectionState()
  {
@@ -4850,7 +4887,7 @@ index a034adf..7f92b97 100644
      if (!m_selectedUrls.isEmpty()) {
          KItemListSelectionManager *selectionManager = activeSelectionManager();
  
-@@ -2242,9 +3198,18 @@ bool DolphinView::urlChangeLeavesTheSelectionBehind() const
+@@ -2242,9 +3202,18 @@ bool DolphinView::urlChangeLeavesTheSelectionBehind() const
      return true;
  }
  
@@ -4870,7 +4907,7 @@ index a034adf..7f92b97 100644
  }
  
  void DolphinView::slotTwoClicksRenamingTimerTimeout()
-@@ -2266,6 +3231,7 @@ void DolphinView::slotTwoClicksRenamingTimerTimeout()
+@@ -2266,6 +3235,7 @@ void DolphinView::slotTwoClicksRenamingTimerTimeout()
  void DolphinView::slotTrashFileFinished(KJob *job)
  {
      if (job->error() == 0) {
@@ -4878,7 +4915,7 @@ index a034adf..7f92b97 100644
          selectNextItem(); // Fixes BUG: 419914 via selecting next item
          Q_EMIT operationCompletedMessage(i18nc("@info:status", "Trash operation completed."));
      } else if (job->error() != KIO::ERR_USER_CANCELED) {
-@@ -2617,7 +3583,8 @@ void DolphinView::applyViewProperties(const ViewProperties &props)
+@@ -2617,7 +3587,8 @@ void DolphinView::applyViewProperties(const ViewProperties &props)
          // draw is not taken.
          mode = m_canDisplayColumns ? ColumnsView : IconsView;
      }
@@ -4888,7 +4925,7 @@ index a034adf..7f92b97 100644
          const Mode previousMode = m_mode;
          m_mode = mode;
  
-@@ -2740,6 +3707,9 @@ void DolphinView::applyViewProperties(const ViewProperties &props)
+@@ -2740,6 +3711,9 @@ void DolphinView::applyViewProperties(const ViewProperties &props)
  
      m_view->endTransaction();
  
@@ -4898,7 +4935,7 @@ index a034adf..7f92b97 100644
      Q_EMIT viewSettingsChanged(props.isDefaults());
  }
  
-@@ -2886,6 +3856,12 @@ QList<QUrl> DolphinView::simplifiedSelectedUrls() const
+@@ -2886,6 +3860,12 @@ QList<QUrl> DolphinView::simplifiedSelectedUrls() const
  
  QMimeData *DolphinView::selectionMimeData() const
  {
@@ -4911,7 +4948,7 @@ index a034adf..7f92b97 100644
      const KItemSet selectedIndexes = activeSelectionManager()->selectedItems();
      return activeModel()->createMimeData(selectedIndexes);
  }
-@@ -3097,13 +4073,15 @@ void DolphinView::updatePlaceholderLabel()
+@@ -3097,13 +4077,15 @@ void DolphinView::updatePlaceholderLabel()
          return;
      }
  
@@ -4928,7 +4965,7 @@ index a034adf..7f92b97 100644
  #ifndef QT_NO_ACCESSIBILITY
      if (QAccessible::isActive()) {
          static_cast<KItemListViewAccessible *>(QAccessible::queryAccessibleInterface(m_view))->announceNewlyLoadedLocation(m_placeholderLabel->text());
-@@ -3126,8 +4104,9 @@ bool DolphinView::tryShowNameToolTip(QHelpEvent *event)
+@@ -3126,8 +4108,9 @@ bool DolphinView::tryShowNameToolTip(QHelpEvent *event)
          if (isElided) {
              const KFileItem item = m_model->fileItem(index.value());
              const QString text = item.text();
@@ -5071,10 +5108,10 @@ index 2ca11d7..a018991 100644
      detailsView->setIcon(QIcon::fromTheme(QStringLiteral("view-list-tree")));
 diff --git a/src/views/findercolumnview.h b/src/views/findercolumnview.h
 new file mode 100644
-index 0000000..d7cf3d2
+index 0000000..175c8f6
 --- /dev/null
 +++ b/src/views/findercolumnview.h
-@@ -0,0 +1,398 @@
+@@ -0,0 +1,401 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#pragma once
@@ -5407,20 +5444,23 @@ index 0000000..d7cf3d2
 +        const QString activeSel = dark ? QStringLiteral("#0058D0") : QStringLiteral("#0060DF");
 +        const QString inactiveSel = dark ? QStringLiteral("rgba(255,255,255,34)") : QStringLiteral("rgba(0,0,0,22)");
 +        const QString hoverBg = dark ? QStringLiteral("rgba(255,255,255,10)") : QStringLiteral("rgba(0,0,0,10)");
-+        const QString sbThumb = dark ? QStringLiteral("#A1A2A2") : QStringLiteral("rgba(0,0,0,96)");
-+        const QString sbHover = dark ? QStringLiteral("#BDBEC0") : QStringLiteral("rgba(0,0,0,140)");
++        const QString sbThumb = dark ? QStringLiteral("#7B7B7B") : QStringLiteral("rgba(0,0,0,72)");
++        const QString sbHover = dark ? QStringLiteral("#9A9A9C") : QStringLiteral("rgba(0,0,0,120)");
++        const QString sbPress = dark ? QStringLiteral("#B4B5B7") : QStringLiteral("rgba(0,0,0,160)");
 +        column->setStyleSheet(
 +            QStringLiteral("QListView {background: palette(base); border: 0; border-right: 1px solid %1; padding: 6px 4px; outline: 0; font-family: \"SF Pro Text\"; font-size: 13px; font-weight: 400;} "
-+                           "QListView::item {min-height: 24px; padding: 0px 6px; margin: 1px 2px; border-radius: 6px;} "
++                           "QListView::item {min-height: 24px; padding: 0px 20px 0px 6px; margin: 1px 2px; border-radius: 6px;} "
 +                           "QListView::item:hover:!selected {background: %2;} "
 +                           "QListView::item:selected:active {background: %6; color: #FFFFFF;} "
 +                           "QListView::item:selected:!active {background: %3; color: palette(text);} "
-+                           "QScrollBar:vertical {background:transparent; width:15px; margin:4px 2px;} "
-+                           "QScrollBar::handle:vertical {background:%4; min-height:36px; border-radius:5px;} "
++                           "QAbstractScrollArea::corner {background: transparent; border: none;} "
++                           "QScrollBar:vertical {background:transparent; width:12px; margin:4px 2px 6px 2px; border:none;} "
++                           "QScrollBar::handle:vertical {background:%4; min-height:32px; border-radius:4px; border:none;} "
 +                           "QScrollBar::handle:vertical:hover {background:%5;} "
++                           "QScrollBar::handle:vertical:pressed {background:%7;} "
 +                           "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {height:0; border:none; background:none;} "
 +                           "QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {background:transparent;}")
-+                .arg(divider, hoverBg, inactiveSel, sbThumb, sbHover, activeSel));
++                .arg(divider, hoverBg, inactiveSel, sbThumb, sbHover, activeSel, sbPress));
 +        column->setAcceptDrops(true);
 +        column->setItemDelegate(new FinderColumnItemDelegate(column));
 +        column->viewport()->installEventFilter(this);

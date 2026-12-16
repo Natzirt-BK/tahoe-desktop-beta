@@ -8,7 +8,13 @@ A macOS-inspired dock, window decorations, file manager and Firefox theme for KD
 | [Desktop](desktop) | Unified Finder frame, glass region helper, KWin scripts and a Folder View fix | Two native geometry tests passed. New folders appeared on both Plasma desktops after a shell restart |
 | [Finder](finder) | Dolphin toolbar, sidebar, columns, gallery and list changes | Verified cleanly against Dolphin 26.12.0 and KIO 6.33.0 (Plasma 6.8.4) |
 | [Firefox](firefox/chrome) | Toolbar, tab and address bar animations, start page and Firefox View cards | Verified the address bar transition, navigation icon and start page gradient on Firefox 162 |
-| [Konsole](desktop/konsole) | Dark, translucent terminal profile | A new Konsole session loaded the profile with MesloLGS Nerd Font |
+| [Konsole](desktop/konsole) | Light and dark translucent terminal profiles | A new Konsole session loaded the profile with MesloLGS Nerd Font |
+
+## December 16 update
+
+Finder uses a 52 px header, smaller sidebar icons and revised window controls. Firefox gets light and dark control colors and a clearer Add Favorite button. The Dock now accounts for the height of rotated filenames at fractional scale. The light Konsole profile and the desktop selection and rename patch are optional.
+
+To check the Downloads fan after building, run `bash dock/native/tests/check-fan.sh build/dock/native/libmacosdockeffectsplugin.so`. It uses Xvfb, PyQt6 and the Plasma Folder View QML module with temporary files at 125% scale.
 
 ## December 15 update
 
@@ -58,6 +64,25 @@ cp /usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderView
 ```
 
 To try it in a test session, apply the patch from the directory containing your staged `FolderViewLayer.qml` before packaging the widget. After a fresh Plasma Shell start, create and remove an empty folder on the desktop. Confirm the icon appears and disappears. Existing icons alone can hide this issue.
+
+### Optional desktop icon styling
+
+The [appearance patch](desktop/folder-appearance-6.8.4.patch) updates selection and inline renaming on Plasma Desktop 6.8.4. It also changes desktop icon spacing and hides hover popups on the desktop. Run this from the repository root to test a copy.
+
+```sh
+appearance_patch="$PWD/desktop/folder-appearance-6.8.4.patch"
+work=$(mktemp -d) || exit 1
+ui=/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui
+cp "$ui/FolderItemDelegate.qml" "$ui/RenameEditor.qml" "$work/" || exit 1
+(
+    cd "$work" || exit 1
+    git apply --check "$appearance_patch" &&
+    git apply "$appearance_patch" &&
+    git apply --reverse "$appearance_patch"
+)
+```
+
+Apply the patch from the UI directory of your staged copy before packaging. In a test session, check selection, inline renaming and Escape in both light and dark modes.
 
 ## Firefox
 

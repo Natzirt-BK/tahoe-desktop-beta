@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
+import QtQuick.Shapes
 import org.kde.kirigami as Kirigami
 import org.kde.layershell as LayerShell
 import org.kde.plasma.core as PlasmaCore
@@ -50,6 +51,7 @@ Window {
     readonly property int fanMaximumHeight: Math.min(16 * fanRowStep + 8,
         Math.round((screen?.height ?? 800) * 0.70))
     readonly property int fanLabelGap: 12
+    readonly property int fanLabelLimit: 440
     readonly property int fanRightClearance: Math.max(140,
         Math.round(fanMaximumHeight * 0.21))
 
@@ -76,11 +78,26 @@ Window {
         (Math.min(fanMaximumHeight, (screen?.height ?? fanMaximumHeight) - 48)
             - contents.anchors.margins * 2) / fanRowStep) - 1)
 
+    function fanTilt(distance) {
+        return Math.min(19, 1.5 + distance * 0.017);
+    }
+
+    // A label rotates around its icon. Extend the surface beyond the last
+    // row without changing the number of files or moving the Dock end.
+    readonly property int fanOverhang: {
+        const distance = automaticFanCapacity * fanRowStep;
+        const reach = fanIconSize / 2 + fanLabelGap + fanLabelLimit;
+        const extent = reach * Math.sin(fanTilt(distance) * Math.PI / 180) + 16;
+        const available = fanMaximumHeight - contents.anchors.margins * 2
+            - distance - fanRowStep / 2;
+        return Math.max(0, Math.ceil(extent - available));
+    }
+
     width: root.viewMode === root.gridViewMode ? 420
         : (root.fanView ? Math.min(576, (screen?.width ?? 608) - 32) : 356)
     height: screen
         ? Math.max(minimumHeight, Math.min(
-            root.fanView ? root.fanMaximumHeight : 410,
+            root.fanView ? root.fanMaximumHeight + root.fanOverhang : 410,
             screen.height - 48)) : 410
     minimumWidth: 290
     minimumHeight: 280
@@ -370,9 +387,10 @@ Window {
         readonly property real curve: distanceFromDock
             * (0.035 + 0.00017 * distanceFromDock)
         readonly property real rotationAngle: (root.fanGrowsUp ? 1 : -1)
-            * Math.min(19, 1.5 + distanceFromDock * 0.017) * root.fanProgress
+            * root.fanTilt(distanceFromDock) * root.fanProgress
         readonly property real labelFillProgress: Math.pow(root.fanProgress, 4)
-        readonly property real iconCenter: Math.min(root.width - root.fanIconSize / 2 - 8,
+        // Leave room for the tilted, magnified icon at the outer edge.
+        readonly property real iconCenter: Math.min(root.width - root.fanIconSize * 0.78,
             root.fanAnchorX + curve * root.fanProgress) - contents.anchors.margins
 
         x: Math.max(0, iconCenter - width + root.fanIconSize / 2)
@@ -427,7 +445,7 @@ Window {
         contentItem: Item {
             Rectangle {
                 id: label
-                width: Math.min(440,
+                width: Math.min(root.fanLabelLimit,
                     Math.max(76, entry.iconCenter - root.fanIconSize / 2 - root.fanLabelGap),
                     fileName.implicitWidth + 22)
                 height: 26
@@ -452,7 +470,15 @@ Window {
                     color: root.fanLabelText
                     opacity: entry.labelFillProgress
                     text: entry.text
+                    renderType: Text.CurveRendering
+                    // Filter the rotated glyphs without subpixel color fringes.
+                    layer.enabled: true
+                    layer.smooth: true
+                    layer.mipmap: true
+                    layer.textureSize: Qt.size(Math.ceil(width * 2), Math.ceil(height * 2))
+                    font.family: "SF Pro Text"
                     font.pixelSize: 13
+                    font.weight: Font.Medium
                 }
             }
 
@@ -475,6 +501,7 @@ Window {
                     anchors.centerIn: parent
                     width: parent.width * 1.13
                     height: width
+                    antialiasing: true
                     visible: !entry.finderAction && thumbnail.status !== Image.Ready
                     source: entry.iconSource
                 }
@@ -483,6 +510,7 @@ Window {
                     anchors.centerIn: parent
                     width: thumbnail.paintedWidth + 4
                     height: thumbnail.paintedHeight + 4
+                    antialiasing: true
                     visible: thumbnail.status === Image.Ready
                     color: "white"
                     border.color: "#33000000"
@@ -493,6 +521,9 @@ Window {
                     anchors.fill: parent
                     anchors.margins: 4
                     source: entry.photoSource
+                    antialiasing: true
+                    smooth: true
+                    mipmap: true
                     sourceSize.width: Math.ceil(width * (root.screen?.devicePixelRatio ?? 1))
                     sourceSize.height: Math.ceil(height * (root.screen?.devicePixelRatio ?? 1))
                     fillMode: Image.PreserveAspectFit
@@ -512,33 +543,18 @@ Window {
                         color: label.settledFill
                         border.color: root.fanLabelRim
 
-                        Canvas {
-                            id: finderArrow
+                        Shape {
                             anchors.centerIn: parent
-                            width: parent.width * 0.56
+                            width: 32
                             height: width
-                            onPaint: {
-                                const ctx = getContext("2d");
-                                ctx.reset();
-                                ctx.scale(width / 32, height / 32);
-                                ctx.fillStyle = Qt.alpha(root.fanLabelText, 0.74);
-                                ctx.beginPath();
-                                ctx.moveTo(29, 14);
-                                ctx.quadraticCurveTo(32, 16, 29, 18);
-                                ctx.lineTo(19, 27);
-                                ctx.quadraticCurveTo(16, 29, 16, 25);
-                                ctx.lineTo(16, 21);
-                                ctx.bezierCurveTo(10, 21, 5, 24, 3, 27);
-                                ctx.quadraticCurveTo(0, 29, 1, 24);
-                                ctx.bezierCurveTo(2, 14, 7, 9, 16, 9);
-                                ctx.lineTo(16, 5);
-                                ctx.quadraticCurveTo(16, 1, 19, 4);
-                                ctx.closePath();
-                                ctx.fill();
-                            }
-                            Connections {
-                                target: root
-                                function onFanLabelTextChanged() { finderArrow.requestPaint(); }
+                            scale: parent.width * 0.56 / width
+                            preferredRendererType: Shape.CurveRenderer
+                            ShapePath {
+                                strokeColor: "transparent"
+                                fillColor: Qt.alpha(root.fanLabelText, 0.74)
+                                PathSvg {
+                                    path: "M29 14 Q32 16 29 18 L19 27 Q16 29 16 25 L16 21 C10 21 5 24 3 27 Q0 29 1 24 C2 14 7 9 16 9 L16 5 Q16 1 19 4 Z"
+                                }
                             }
                         }
                     }
@@ -752,6 +768,7 @@ Window {
                 QQC2.Label {
                     Layout.fillWidth: true
                     text: root.currentFolderName
+                    font.family: "SF Pro Text"
                     font.pixelSize: 15
                     font.weight: Font.DemiBold
                     elide: Text.ElideMiddle
@@ -880,6 +897,8 @@ Window {
                         QQC2.Label {
                             width: parent.width
                             text: fileDelegate.display
+                            font.family: "SF Pro Text"
+                            font.pixelSize: 13
                             font.weight: Font.DemiBold
                             elide: Text.ElideMiddle
                         }
@@ -888,6 +907,8 @@ Window {
                             width: parent.width
                             text: root.entryDetails(fileDelegate.type,
                                 fileDelegate.size)
+                            font.family: "SF Pro Text"
+                            font.pixelSize: 11
                             opacity: 0.66
                             elide: Text.ElideRight
                         }
@@ -961,6 +982,7 @@ Window {
                         QQC2.Label {
                             Layout.fillWidth: true
                             text: gridDelegate.display
+                            font.family: "SF Pro Text"
                             font.pixelSize: 11
                             font.weight: Font.Medium
                             horizontalAlignment: Text.AlignHCenter
@@ -990,15 +1012,9 @@ Window {
                 id: fileFanList
                 currentIndex: root.keyboardIndex
                 keyNavigationEnabled: false
-                readonly property int visibleRows: Math.max(1, Math.floor(
-                    parent.height / root.fanRowStep) - 1)
+                readonly property int visibleRows: root.automaticFanCapacity
                 readonly property int visibleCount: Math.min(visibleRows, count)
-                width: parent.width
-                // Reserve overscan for the rotated first label so the paint and hit
-                // region stay inside the ListView viewport. The item count is
-                // still limited by visibleRows, not by this extra height.
-                height: visibleRows * root.fanRowStep + root.fanIconSize
-                y: root.fanGrowsUp ? parent.height - height : 0
+                anchors.fill: parent
                 visible: root.fanView
                 verticalLayoutDirection: root.fanGrowsUp
                     ? ListView.BottomToTop : ListView.TopToBottom

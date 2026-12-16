@@ -133,6 +133,7 @@ Window {
             anchors.verticalCenter: parent.verticalCenter
             text: String(windowChoice.windowData.title
                 || windowChoice.appName || i18n("Application"))
+            font.family: "SF Pro Text"
             font.pixelSize: 12
             elide: Text.ElideRight
             opacity: Boolean(windowChoice.windowData.isMinimized)
@@ -476,6 +477,7 @@ Window {
 
                     Layout.fillWidth: true
                     text: root.groupName
+                    font.family: "SF Pro Text"
                     font.pixelSize: 14
                     font.weight: Font.DemiBold
                     selectByMouse: true
@@ -615,6 +617,8 @@ Window {
                                 width: parent ? parent.width : 0
                                 text: memberDelegate.modelData.name
                                     || i18n("Application")
+                                font.family: "SF Pro Text"
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
                                 elide: Text.ElideRight
                             }
@@ -625,6 +629,7 @@ Window {
                                     memberDelegate.modelData.running)
                                 text: i18n("Running")
                                 opacity: 0.62
+                                font.family: "SF Pro Text"
                                 font.pixelSize: 11
                             }
                         }
@@ -646,6 +651,7 @@ Window {
                                 anchors.centerIn: parent
                                 text: String(
                                     memberDelegate.memberWindows.length)
+                                font.family: "SF Pro Text"
                                 font.pixelSize: 11
                                 font.weight: Font.DemiBold
                                 color:
@@ -837,6 +843,7 @@ Window {
                             Layout.fillWidth: true
                             text: gridMember.modelData.name
                                 || i18n("Application")
+                            font.family: "SF Pro Text"
                             font.pixelSize: 11
                             font.weight: Font.DemiBold
                             horizontalAlignment: Text.AlignHCenter
@@ -862,6 +869,7 @@ Window {
                             anchors.centerIn: parent
                             text: String(
                                 gridMember.memberWindows.length)
+                            font.family: "SF Pro Text"
                             font.pixelSize: 10
                             font.weight: Font.DemiBold
                             color: Kirigami.Theme.highlightedTextColor

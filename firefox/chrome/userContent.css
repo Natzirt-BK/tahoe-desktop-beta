@@ -100,6 +100,20 @@
         box-shadow: 0 2px 6px rgb(0 0 0 / 16%);
       }
     }
+    .top-sites-list .top-site-outer.add-button .tile,
+    .top-sites-list .top-site-outer.add-button .icon-wrapper {
+      background: light-dark(rgb(255 255 255 / 72%), rgb(255 255 255 / 14%)) !important;
+      border: 1px solid light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 22%)) !important;
+      color: light-dark(#1d1d1f, #f2f2f5) !important;
+      fill: light-dark(#1d1d1f, #f2f2f5) !important;
+    }
+    .top-sites-list .top-site-outer.add-button .top-site-icon {
+      background-color: transparent !important;
+      fill: light-dark(#1d1d1f, #f2f2f5) !important;
+    }
+    .top-sites-list .top-site-outer.add-button:hover .tile {
+      background: light-dark(rgb(255 255 255 / 88%), rgb(255 255 255 / 22%)) !important;
+    }
     .top-sites-list .title-label {color:light-dark(#222,#f8f8f8) !important; font-size:12px !important; font-weight:500 !important;}
     .top-sites-list .top-site-inner > a:focus-visible .tile {
       outline:2px solid Highlight;
