@@ -17,6 +17,7 @@
 #include <window.h>
 #include <workspace.h>
 #include <QFontMetricsF>
+#include <cmath>
 #include <memory>
 
 using namespace KDecoration3;
@@ -25,6 +26,30 @@ namespace {
 constexpr qreal frameRadius = 24;
 constexpr int titleHeight = 28;
 constexpr int browserFrameHeight = 24;
+
+QRegion roundedTopBlurRegion(int width, int height, qreal radius)
+{
+    if (width <= 0 || height <= 0) {
+        return {};
+    }
+    const int r = std::clamp(int(std::lround(radius)), 0, std::min(width / 2, height));
+    if (r <= 0) {
+        return QRegion(0, 0, width, height);
+    }
+    QRegion region;
+    for (int y = 0; y < r; ++y) {
+        const double dy = r - (y + 0.5);
+        const int inset = std::max(0, int(std::ceil(r - std::sqrt(std::max(0.0, double(r * r) - dy * dy)))));
+        const int span = width - 2 * inset;
+        if (span > 0) {
+            region += QRect(inset, y, span, 1);
+        }
+    }
+    if (height > r) {
+        region += QRect(0, r, width, height - r);
+    }
+    return region;
+}
 
 bool usesEdgeGlass(const KWin::Window *window)
 {
@@ -191,8 +216,8 @@ public:
         painter->setClipPath(frame,Qt::IntersectClip);
         const bool dark=window()->palette().color(QPalette::Window).lightnessF()<.5;
         const bool active=window()->isActive();
-        QColor background=dark ? QColor(40,40,43,242) : QColor(246,246,248,245);
-        if(!active)background=dark ? QColor(35,35,38,246) : QColor(240,240,242,248);
+        QColor background=dark ? QColor(40,40,43,252) : QColor(246,246,248,252);
+        if(!active)background=dark ? QColor(35,35,38,254) : QColor(240,240,242,254);
         const int height = titleStripHeight();
         const QRectF titleStrip(0, 0, size().width(), height);
         if (m_frostedEdge) {
@@ -236,8 +261,7 @@ private:
         setBorderRadius(BorderRadius(radius));
         refreshOutline();
         setTitleBar(m_unifiedToolbar ? QRectF() : QRectF(0,0,size().width(),top));
-        QPainterPath shape;shape.addRoundedRect(rect(),radius,radius);
-        setBlurRegion(m_unifiedToolbar ? QRegion() : QRegion(shape.toFillPolygon().toPolygon()).intersected(QRect(0,0,int(size().width()),titleStripHeight())));
+        setBlurRegion(m_unifiedToolbar ? QRegion() : roundedTopBlurRegion(int(std::ceil(size().width())), titleStripHeight(), radius));
         positionButtons();
     }
     void refreshOutline() {
@@ -246,9 +270,10 @@ private:
             return;
         }
         const bool dark = window()->palette().color(QPalette::Window).lightnessF() < .5;
-        const auto tone = dark ? Qt::white : Qt::black;
-        QColor outline(tone);
-        outline.setAlpha(window()->isActive() ? 66 : 43);
+        // OutlinedBorderItem renders strictly outside the window frame; use macOS Tahoe's
+        // crisp outer dark hairline (zero bright halo on light wallpapers), paired with the
+        // 1px inner specular glass rim rendered inside the rounded boundary.
+        QColor outline(0, 0, 0, dark ? (window()->isActive() ? 120 : 76) : (window()->isActive() ? 52 : 34));
         setBorderOutline(BorderOutline(1, outline, BorderRadius(frameRadius)));
     }
     void refreshShadow() {

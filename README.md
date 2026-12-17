@@ -12,6 +12,8 @@ A macOS-inspired dock, window decorations, file manager and Firefox theme for KD
 
 ## December 16 update
 
+The native decoration uses a dark outer hairline and tighter titlebar blur. The wide Firefox toolbar places Reload 21.5 logical pixels inside the address group. The full Glass effect that adds an inner rim is separate from this component beta.
+
 Finder uses a 52 px header, smaller sidebar icons and revised window controls. Firefox gets light and dark control colors and a clearer Add Favorite button. The Dock now accounts for the height of rotated filenames at fractional scale. The light Konsole profile and the desktop selection and rename patch are optional.
 
 To check the Downloads fan after building, run `bash dock/native/tests/check-fan.sh build/dock/native/libmacosdockeffectsplugin.so`. It uses Xvfb, PyQt6 and the Plasma Folder View QML module with temporary files at 125% scale.
@@ -64,6 +66,10 @@ cp /usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderView
 ```
 
 To try it in a test session, apply the patch from the directory containing your staged `FolderViewLayer.qml` before packaging the widget. After a fresh Plasma Shell start, create and remove an empty folder on the desktop. Confirm the icon appears and disappears. Existing icons alone can hide this issue.
+
+### Dock click handling
+
+If using the Dock as a desktop widget, apply [the Dock host patch](desktop/dock-host-input-6.8.4.patch) to the staged Plasma 6.8.4 UI directory containing main.qml. The Dock renders in a separate window. Outside edit mode its invisible widget should let clicks reach desktop icons. Test selection on both sides of its saved boundary, drag selection and Dock hover.
 
 ### Optional desktop icon styling
 

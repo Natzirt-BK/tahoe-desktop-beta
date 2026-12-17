@@ -1,0 +1,11 @@
+--- a/main.qml
++++ b/main.qml
+@@ -322,6 +322,8 @@
+
+             appletContainerComponent: ContainmentLayoutManager.BasicAppletContainer {
+                 id: appletContainer
++                // The Dock renders in a separate window. Only its edit handle needs input here.
++                enabled: applet?.plasmoid?.pluginName !== "org.kde.plasma.macosdock" || appletsLayout.editMode
+
+                 editModeCondition: Plasmoid.immutable
+                     ? ContainmentLayoutManager.ItemContainer.Locked

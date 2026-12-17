@@ -647,13 +647,13 @@
           &:has(> #stop-reload-button):has(> #urlbar-container) {
             > #stop-reload-button {
               position: absolute !important;
-              inset-inline-end: calc(50% - round(up, 41vw, 1px) / 2 + 2px);
+              inset-inline-end: calc(50% - round(up, 41vw, 1px) / 2 + 3.5px);
               top: 10px;
               z-index: 5;
               margin: 0 !important;
             }
             > #urlbar-container .urlbar-input-container {
-              padding-inline-end: 39px !important;
+              padding-inline-end: 41px !important;
             }
           }
         }
