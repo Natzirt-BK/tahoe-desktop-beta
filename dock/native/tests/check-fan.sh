@@ -44,8 +44,9 @@ Window {
 QML
 
 # The folder model needs QApplication, which the Qt Quick test runner lacks.
+# Use the framebuffer size directly. Some Xvfb versions expose a fixed 1280x1024 RandR output.
 dbus-run-session --config-file="$tmp/session.conf" -- \
-    xvfb-run -a -s '-screen 0 3840x2160x24' python3 -I - "$tmp/fan.qml" <<'PY'
+    xvfb-run -a -s '-screen 0 3840x2160x24 -extension RANDR' python3 -I - "$tmp/fan.qml" <<'PY'
 import math
 import sys
 from PyQt6.QtCore import QMetaObject, QUrl

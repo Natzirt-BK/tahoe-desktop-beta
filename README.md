@@ -4,11 +4,15 @@ A macOS-inspired dock, window decorations, file manager and Firefox theme for KD
 
 | Component | What you can try | Validation on CachyOS |
 | --- | --- | --- |
-| [Dock](dock) | Magnification, application groups, folder popups and launch feedback | Native plugin built and 18 tests passed |
+| [Dock](dock) | Magnification, application groups, folder popups and launch feedback | Native plugin built and 20 tests passed |
 | [Desktop](desktop) | Unified Finder frame, glass region helper, KWin scripts and a Folder View fix | Two native geometry tests passed. New folders appeared on both Plasma desktops after a shell restart |
 | [Finder](finder) | Dolphin toolbar, sidebar, columns, gallery and list changes | Verified cleanly against Dolphin 26.12.0 and KIO 6.33.0 (Plasma 6.8.4) |
 | [Firefox](firefox/chrome) | Toolbar, tab and address bar animations, start page and Firefox View cards | Verified the address bar transition, navigation icon and start page gradient on Firefox 162 |
 | [Konsole](desktop/konsole) | Light and dark translucent terminal profiles | A new Konsole session loaded the profile with MesloLGS Nerd Font |
+
+## December 20 Dock update
+
+Tap a Dock icon to open it, hold it for the context menu, or drag it to rearrange apps. A canceled touchscreen drag leaves the layout unchanged. During mouse and trackpad drags, magnification follows the pointer as neighboring icons slide aside. The Dock also shares a single hover label across icons.
 
 ## December 16 update
 
@@ -31,17 +35,17 @@ for component in desktop/native-decoration desktop/control-glass dock/native; do
     cmake -S "$component" -B "build/$component" -DBUILD_TESTING=ON || exit 1
     cmake --build "build/$component" --parallel 4 || exit 1
 done
-cp build/dock/native/libmacosdockeffectsplugin.so dock/contents/ui/effects/
 for component in desktop/native-decoration desktop/control-glass dock/native; do
     QT_QPA_PLATFORM=offscreen ctest --test-dir "build/$component" --output-on-failure || exit 1
 done
 ```
 
-The Dock QML tests load the plugin from the widget package. Repeat the copy after rebuilding. To try the Dock in a test account with no existing copy, stage only the package files and add **macOS Dock Task Manager** through Plasma's widget picker.
+CMake stages the Dock QML tests and the newly built plugin together in the build directory. To try the Dock in a test account with no existing copy, stage only the package files and add **macOS Dock Task Manager** through Plasma's widget picker.
 
 ```sh
 mkdir -p build/widget
 cp -R dock/metadata.json dock/contents build/widget/
+cp build/dock/native/libmacosdockeffectsplugin.so build/widget/contents/ui/effects/
 kpackagetool6 --type Plasma/Applet --install "$PWD/build/widget"
 ```
 

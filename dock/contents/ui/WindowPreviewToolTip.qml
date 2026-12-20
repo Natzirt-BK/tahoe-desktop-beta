@@ -43,7 +43,7 @@ Item {
             appTitle.visible
                 ? Math.min(appTitle.implicitWidth, maximumPreviewWidth) : 0)
         : (appTitle.visible
-            ? Math.min(appTitle.implicitWidth + Kirigami.Units.largeSpacing * 2, maximumPreviewWidth) : 0)
+            ? Math.min(appTitle.implicitWidth + 26, maximumPreviewWidth) : 0)
     implicitHeight: (hasThumbnails
         ? previewViewportHeight + (appTitle.visible ? contentLayout.spacing : 0)
         : 0) + (appTitle.visible
@@ -81,10 +81,10 @@ Item {
 
             text: root.appName
             font.family: "SF Pro Text"
-            font.pixelSize: 13
+            font.pixelSize: root.hasThumbnails ? 13 : 14
             font.bold: root.hasThumbnails
-            font.weight: root.hasThumbnails ? Font.Bold : Font.Medium
-            color: Kirigami.Theme.backgroundColor.hslLightness < 0.5 ? "#FFFFFF" : "#1D1D1F"
+            font.weight: root.hasThumbnails ? Font.Bold : Font.Normal
+            color: !root.hasThumbnails || Kirigami.Theme.backgroundColor.hslLightness < 0.5 ? "#FFFFFF" : "#1D1D1F"
             visible: root.appName.length > 0
             elide: Text.ElideRight
             Layout.maximumWidth: root.maximumPreviewWidth

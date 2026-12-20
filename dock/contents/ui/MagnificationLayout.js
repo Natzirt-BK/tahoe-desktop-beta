@@ -59,3 +59,12 @@ function stepSpring(position, velocity, target, elapsed, response, damping, epsi
     return settled ? {position: target, velocity: 0, settled: true}
         : {position: position, velocity: velocity, settled: false};
 }
+
+// Animate a slot change independently of the live magnification geometry.
+function slotValue(values, slot, fallback) {
+    if (slot < 0 || slot > values.length - 1) return fallback;
+    const left = Math.floor(slot);
+    const fraction = slot - left;
+    return fraction === 0 ? values[left]
+        : values[left] + (values[left + 1] - values[left]) * fraction;
+}

@@ -105,7 +105,8 @@ Window {
     color: "transparent"
     visible: false
 
-    LayerShell.Window.scope: "macosdock-folder-popup"
+    // Keep the transparent fan outside KWin’s normal window outline pass.
+    LayerShell.Window.scope: "dock"
     LayerShell.Window.anchors: {
         if (root.location === PlasmaCore.Types.LeftEdge) {
             return LayerShell.Window.AnchorLeft

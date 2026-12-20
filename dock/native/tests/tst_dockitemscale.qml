@@ -1,3 +1,4 @@
+import "../../contents/ui/MagnificationLayout.js" as Layout
 import QtQuick
 import QtTest
 import "../../contents/ui"
@@ -143,5 +144,21 @@ TestCase {
         // Symbole im unvergroesserten Basisfenster haben ein festes Ziel.
         item.targetScale = 1.0;
         verify(item.scaleSettled);
+    }
+
+    function test_reorderUsesLiveSlotGeometry() {
+        const centers = [40, 100, 160];
+        const left = Layout.sampleIcons(centers, Qt.point(40, 1), 48, 120, 1.6);
+        const right = Layout.sampleIcons(centers, Qt.point(160, 1), 48, 120, 1.6);
+        for (const layout of [left, right]) {
+            for (const values of [layout.centers, layout.extents]) {
+                compare(Layout.slotValue(values, 0, 0), values[0]);
+                compare(Layout.slotValue(values, 2, 0), values[2]);
+                fuzzyCompare(Layout.slotValue(values, 1.5, 0), (values[1] + values[2]) / 2, 0.001);
+            }
+        }
+        verify(Layout.slotValue(right.extents, 1.5, 0) > Layout.slotValue(left.extents, 1.5, 0));
+        compare(Layout.slotValue([], 0, 48), 48);
+        compare(Layout.slotValue(centers, -1, 0), 0);
     }
 }

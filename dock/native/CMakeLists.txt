@@ -53,7 +53,10 @@ set_target_properties(macosdockeffectsplugin PROPERTIES
 )
 
 if(BUILD_TESTING)
-    find_package(Qt6 REQUIRED COMPONENTS Test QmlTools)
+    find_package(Qt6 REQUIRED COMPONENTS Test QmlTools Quick)
+    add_executable(dockdragtest tests/dockdragtest.cpp)
+    target_link_libraries(dockdragtest PRIVATE Qt6::Quick Qt6::Test)
+    add_test(NAME dockdragtest COMMAND dockdragtest)
 
     add_executable(removablevolumesmodeltest
         tests/removablevolumesmodeltest.cpp
@@ -141,57 +144,74 @@ if(BUILD_TESTING)
     add_test(NAME opendocumentlocatortest
         COMMAND opendocumentlocatortest
     )
+    # Relative imports expect the plugin next to effects/qmldir. Stage a
+    # private copy so tests never load a previously installed Dock build.
+    set(test_root "${CMAKE_CURRENT_BINARY_DIR}/qml-test")
+    add_custom_target(dock_qml_test_files ALL
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/../contents" "${test_root}/contents"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests" "${test_root}/native/tests"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "$<TARGET_FILE:macosdockeffectsplugin>" "${test_root}/contents/ui/effects/"
+        DEPENDS macosdockeffectsplugin
+        VERBATIM
+    )
     add_test(NAME removablevolumedragqmltest
         COMMAND Qt6::qmltestrunner
-            -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_removablevolumedrag.qml"
+            -input "${test_root}/native/tests/tst_removablevolumedrag.qml"
     )
     add_test(NAME appgroupstoreqmltest
         COMMAND Qt6::qmltestrunner
-            -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_appgroupstore.qml"
+            -input "${test_root}/native/tests/tst_appgroupstore.qml"
     )
     add_test(NAME appgrouppopupqmltest
         COMMAND Qt6::qmltestrunner
-            -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_appgrouppopup.qml"
+            -input "${test_root}/native/tests/tst_appgrouppopup.qml"
     )
     add_test(NAME addappsdialogqmltest
         COMMAND Qt6::qmltestrunner
-            -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_addappsdialog.qml"
+            -input "${test_root}/native/tests/tst_addappsdialog.qml"
     )
     add_test(NAME addappsplanqmltest
         COMMAND Qt6::qmltestrunner
-            -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_addappsplan.qml"
+            -input "${test_root}/native/tests/tst_addappsplan.qml"
     )
     add_test(NAME plugincheckqmltest
         COMMAND Qt6::qmltestrunner
-            -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_plugincheck.qml"
+            -input "${test_root}/native/tests/tst_plugincheck.qml"
     )
     add_test(NAME badgestoreqmltest
         COMMAND Qt6::qmltestrunner
-            -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_badgestore.qml"
+            -input "${test_root}/native/tests/tst_badgestore.qml"
     )
     add_test(NAME progresscontrollerqmltest
         COMMAND Qt6::qmltestrunner
-            -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_progresscontroller.qml"
+            -input "${test_root}/native/tests/tst_progresscontroller.qml"
     )
     add_test(NAME configgeneralqmltest
         COMMAND Qt6::qmltestrunner
-            -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_configgeneral.qml"
+            -input "${test_root}/native/tests/tst_configgeneral.qml"
     )
     add_test(NAME dockitembadgeqmltest
         COMMAND Qt6::qmltestrunner
-            -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_dockitembadge.qml"
+            -input "${test_root}/native/tests/tst_dockitembadge.qml"
     )
     add_test(NAME dockitemscaleqmltest
         COMMAND Qt6::qmltestrunner
-            -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_dockitemscale.qml"
+            -input "${test_root}/native/tests/tst_dockitemscale.qml"
     )
     add_test(NAME dockitemfocusqmltest
         COMMAND Qt6::qmltestrunner
-            -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_dockitemfocus.qml"
+            -input "${test_root}/native/tests/tst_dockitemfocus.qml"
+    )
+    add_test(NAME docklabelqmltest
+        COMMAND Qt6::qmltestrunner
+            -input "${test_root}/native/tests/tst_docklabel.qml"
     )
     add_test(NAME dockitemtooltipqmltest
         COMMAND Qt6::qmltestrunner
-            -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_dockitemtooltip.qml"
+            -input "${test_root}/native/tests/tst_dockitemtooltip.qml"
     )
     set_tests_properties(
         removablevolumedragqmltest
@@ -201,6 +221,13 @@ if(BUILD_TESTING)
         configgeneralqmltest
         dockitemscaleqmltest
         dockitemfocusqmltest
+        dockdragtest
+        docklabelqmltest
+        addappsdialogqmltest
+        addappsplanqmltest
+        plugincheckqmltest
+        badgestoreqmltest
+        dockitembadgeqmltest
         dockitemtooltipqmltest
         PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"

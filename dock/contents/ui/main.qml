@@ -164,7 +164,7 @@ PlasmoidItem {
     readonly property var additionalFolderUrls:
         Plasmoid.configuration.folderUrls || []
     readonly property real indicatorSize: 4
-    readonly property real indicatorGap: 2
+    readonly property real indicatorGap: 0
     readonly property real indicatorSpace: indicatorSize + indicatorGap
     property int resizeIconSize: -1
     readonly property bool dockResizeActive: resizeIconSize >= 0
@@ -340,10 +340,15 @@ PlasmoidItem {
     // Keep the layer surface's anchored cross dimension fixed during a resize grab.
     readonly property real overlayCrossLength: (hasResizableDivider
         ? iconSizeLimit * maxScale : maximumIconSize) + overlayCrossPadding
+    // Keep the anchored layer surface stable during the grab. Only the shelf
+    // receives input, even when the dragged icon is above it.
+    readonly property real labeledCrossLength: Math.max(overlayCrossLength,
+        Math.ceil(maximumIconSize * 3.3) + crossMargin + 48,
+        maximumIconSize + crossMargin + (isVertical ? 254 : 45))
     readonly property real overlayWindowWidth: isVertical
-        ? overlayCrossLength : maximumOverlayMainLength + 2 * windowPadding
+        ? labeledCrossLength : maximumOverlayMainLength + 2 * windowPadding
     readonly property real overlayWindowHeight: isVertical
-        ? maximumOverlayMainLength + 2 * windowPadding : overlayCrossLength
+        ? maximumOverlayMainLength + 2 * windowPadding : labeledCrossLength
     readonly property real baseWindowWidth: isVertical
         ? baseSurfaceCrossLength : baseSurfaceMainLength
     readonly property real baseWindowHeight: isVertical
@@ -2205,11 +2210,11 @@ PlasmoidItem {
         }
     }
 
-    function finishRecentDrag(tile) {
+    function finishRecentDrag(committed) {
         const dropped = recentDragState;
         recentDragState = null;
         launcherDropSlot = -1;
-        if (dropped && dropped.slot >= 0) {
+        if (committed && dropped && dropped.slot >= 0) {
             const key = dropped.key;
             const id = dropped.id;
             const slot = dropped.slot;
@@ -2649,9 +2654,11 @@ PlasmoidItem {
     property real dragStartSceneCross: 0
     property bool dragAwayFromDock: false
     property bool dragWillUnpin: false
+    property Item draggedTask: null
     property real dragStartSlotCenterMain: 0
     property var dragSlotCenters: []
     property bool dragInOverlay: false
+    property bool touchReorder: false
     property bool reorderAnimationActive: false
     readonly property bool taskDragActive: dragOriginIndex >= 0
 
@@ -2780,6 +2787,10 @@ PlasmoidItem {
         if (!sourceSnapshot) {
             return;
         }
+        draggedTask = delegate;
+        delegate.pickupScale = delegate.renderedScale;
+        delegate.dragCenter = delegate.inOverlay ? overlayContent.centerForModelIndex(delegate.index) : 0;
+        touchReorder = delegate.touchDragging;
         dragOriginIndex = delegate.index;
         dragOriginSnapshot = sourceSnapshot;
         dragOriginVisualIndex =
@@ -2801,6 +2812,7 @@ PlasmoidItem {
         overlayCloseTimer.stop();
         dockHideTimer.stop();
         if (dragInOverlay) {
+            overlayClosing = false;
             overlayOpen = true;
             dragStartSceneMain = isVertical ? sceneY : sceneX;
             dragStartSlotCenterMain =
@@ -2855,12 +2867,12 @@ PlasmoidItem {
                 reorderAnimationTimer.restart();
             }
             updateGroupDropCandidate(-1);
-            delegate.dragOffsetX = 0;
-            delegate.dragOffsetY = 0;
+            positionDraggedTask(delegate, sceneX, sceneY);
             return;
         }
 
         var currentSceneMain = isVertical ? sceneY : sceneX;
+        if (dragInOverlay && !touchReorder) lastPointerMain = currentSceneMain;
         var delta = currentSceneMain - dragStartSceneMain;
         var dragTargetCenter = dragStartSlotCenterMain + delta;
 
@@ -2870,11 +2882,14 @@ PlasmoidItem {
         let distance = Math.abs(dragTargetCenter - dragSlotCenters[targetIndex]);
         for (let index = 0; index < dragSlotCenters.length; index++) {
             const candidateDistance = Math.abs(dragTargetCenter - dragSlotCenters[index]);
-            if (candidateDistance + 4 < distance
-                    && !isFinderTaskRow(stableModelIndexForVisualIndex(index))) {
-                targetIndex = index;
-                distance = candidateDistance;
-            }
+            if (candidateDistance + 4 >= distance) continue;
+            // The delegate already tracks Finder identity. Avoid repeated model
+            // role lookups when a finger crosses several slots in one frame.
+            const row = stableModelIndexForVisualIndex(index);
+            const candidate = taskDelegateForRow(row);
+            if (candidate ? candidate.finderTask : isFinderTaskRow(row)) continue;
+            targetIndex = index;
+            distance = candidateDistance;
         }
 
         if (targetIndex >= 0 && targetIndex < taskVisualCount
@@ -2891,26 +2906,29 @@ PlasmoidItem {
         updateGroupDropCandidate((modifiers & Qt.ShiftModifier) && centeredForGrouping
             ? stableModelIndexForVisualIndex(targetIndex) : -1);
 
+        positionDraggedTask(delegate, sceneX, sceneY);
+    }
+
+    function positionDraggedTask(delegate, sceneX, sceneY) {
+        const currentSceneCross = isVertical ? sceneX : sceneY;
+        const currentSceneMain = isVertical ? sceneY : sceneX;
+        const half = delegate.scaledSize * 0.54;
+        const length = dragInOverlay ? overlayWindowMainLength : baseWindowMainLength;
+        const dragTargetCenter = Math.max(half, Math.min(length - half,
+            dragStartSlotCenterMain + currentSceneMain - dragStartSceneMain));
+        delegate.dragCenter = dragTargetCenter;
         var currentSlotCenter = dragInOverlay
             ? overlayContent.centerForModelIndex(delegate.index)
             : baseCenterForIndex(taskDockStartIndex
                 + visualIndexForModelIndex(delegate.index));
 
-        var mainOffset = dragTargetCenter - currentSlotCenter;
-        if (isVertical) {
-            delegate.dragOffsetY = mainOffset;
-            delegate.dragOffsetX = 0;
-        } else {
-            delegate.dragOffsetX = mainOffset;
-            delegate.dragOffsetY = 0;
-        }
+        const mainOffset = dragTargetCenter - currentSlotCenter;
+        const crossOffset = delegate.boundedCrossOffset(currentSceneCross - dragStartSceneCross);
+        delegate.dragOffsetX = isVertical ? crossOffset : mainOffset;
+        delegate.dragOffsetY = isVertical ? mainOffset : crossOffset;
     }
 
-    function handleTaskDragEnded() {
-        if (!taskDragActive) {
-            return;
-        }
-
+    function commitTaskDrop() {
         var sourceIndex = dragOriginIndex;
         var destinationIndex =
             stableModelIndexForVisualIndex(dragTargetIndex);
@@ -2929,7 +2947,16 @@ PlasmoidItem {
         } else {
             tasksModel.syncLaunchers();
         }
+    }
 
+    function handleTaskDragEnded(committed) {
+        if (!taskDragActive) {
+            return;
+        }
+
+        if (committed) commitTaskDrop();
+
+        draggedTask = null;
         dragOriginIndex = -1;
         dragTargetIndex = -1;
         dragOriginVisualIndex = -1;
@@ -2993,7 +3020,7 @@ PlasmoidItem {
         interval: 16
         repeat: false
         onTriggered: {
-            if (root.overlayOpen && !root.dockResizeActive && !root.baseHovered && !root.overlayHovered
+            if (root.overlayOpen && !root.taskDragActive && !root.dockResizeActive && !root.baseHovered && !root.overlayHovered
                     && !root.edgeHovered && root.openMenuCount === 0
                     && root.openPreviewCount === 0) {
                 root.overlayClosing = true;
@@ -3007,7 +3034,7 @@ PlasmoidItem {
         interval: 550
         repeat: false
         onTriggered: {
-            if (root.autoHideRequired && !root.dockResizeActive && !root.baseHovered
+            if (root.autoHideRequired && !root.taskDragActive && !root.dockResizeActive && !root.baseHovered
                     && !root.overlayHovered && !root.edgeHovered
                     && root.openMenuCount === 0
                     && root.openPreviewCount === 0) {
@@ -3361,11 +3388,17 @@ PlasmoidItem {
 
         Rectangle {
             anchors.centerIn: parent
-            width: root.isVertical ? divider.scaledSize : 1
-            height: root.isVertical ? 1 : divider.scaledSize
-            color: baseSurface.borderReference
-            opacity: 0.32
-            radius: 1
+            width: root.isVertical ? divider.scaledSize + 2 : 1
+            height: root.isVertical ? 1 : divider.scaledSize + 2
+            opacity: 0.27
+            radius: 0.5
+            gradient: Gradient {
+                orientation: root.isVertical ? Gradient.Horizontal : Gradient.Vertical
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: 0.03; color: baseSurface.borderReference }
+                GradientStop { position: 0.97; color: baseSurface.borderReference }
+                GradientStop { position: 1.0; color: "transparent" }
+            }
         }
 
         MouseArea {
@@ -3439,31 +3472,155 @@ PlasmoidItem {
         }
     }
 
+    component DockMenuSeparator: QQC2.MenuSeparator {
+        height: visible ? 11 : 0
+        implicitHeight: visible ? 11 : 0
+        topPadding: 5
+        bottomPadding: 5
+        leftPadding: 10
+        rightPadding: 10
+        contentItem: Rectangle {
+            implicitWidth: 180
+            implicitHeight: 1
+            color: baseSurface.isDarkTheme ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0, 0, 0, 0.10)
+        }
+    }
+
     component DockMenuItem: QQC2.MenuItem {
         id: menuItem
+
+        property bool isHeading: false
+        readonly property bool isHighlighted: enabled && !isHeading && (highlighted || down)
+        readonly property bool showCheck: (checkable && checked) || icon.name === "object-select-symbolic"
+        readonly property bool reserveCheckGutter: checkable || showCheck
+
+        implicitHeight: visible ? (isHeading ? 20 : 25) : 0
+        height: visible ? implicitHeight : 0
+        topPadding: 0
+        bottomPadding: 0
+        leftPadding: 10
+        rightPadding: 10
+
+        indicator: Item { width: 0; height: 0 }
+        arrow: Item { width: 0; height: 0 }
 
         background: Rectangle {
             implicitWidth: 190
             radius: 6
-            color: menuItem.enabled && (menuItem.highlighted || menuItem.down)
-                ? Qt.alpha(Kirigami.Theme.textColor, menuItem.down ? 0.20 : 0.13)
+            color: menuItem.isHighlighted
+                ? (menuItem.down ? "#0047AB" : "#0058D0")
                 : "transparent"
+        }
+
+        contentItem: Item {
+            implicitWidth: rowLabel.implicitWidth + (menuItem.reserveCheckGutter ? 18 : 0) + (menuItem.subMenu ? 16 : 0)
+            implicitHeight: menuItem.isHeading ? 20 : 25
+
+            // Crisp vector macOS checkmark
+            Canvas {
+                id: checkCanvas
+                visible: menuItem.showCheck
+                width: 12
+                height: 12
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                readonly property color strokeCol: menuItem.isHighlighted
+                    ? "#FFFFFF" : (baseSurface.isDarkTheme ? "#ECECEE" : "#1C1C1E")
+                onStrokeColChanged: requestPaint()
+                onVisibleChanged: if (visible) requestPaint()
+                onPaint: {
+                    const ctx = getContext("2d");
+                    ctx.clearRect(0, 0, width, height);
+                    ctx.strokeStyle = strokeCol;
+                    ctx.lineWidth = 1.65;
+                    ctx.lineCap = "round";
+                    ctx.lineJoin = "round";
+                    ctx.beginPath();
+                    ctx.moveTo(2.0, 6.4);
+                    ctx.lineTo(4.9, 9.3);
+                    ctx.lineTo(10.2, 2.8);
+                    ctx.stroke();
+                }
+            }
+
+            Text {
+                id: rowLabel
+                anchors.left: parent.left
+                anchors.leftMargin: menuItem.reserveCheckGutter ? 18 : 0
+                anchors.right: parent.right
+                anchors.rightMargin: menuItem.subMenu ? 16 : 0
+                anchors.verticalCenter: parent.verticalCenter
+                text: menuItem.text
+                font.family: "SF Pro Text"
+                font.pixelSize: menuItem.isHeading ? 11 : 13
+                font.weight: menuItem.isHeading ? Font.DemiBold : Font.Medium
+                elide: Text.ElideRight
+                color: menuItem.isHeading
+                    ? (baseSurface.isDarkTheme ? "#98989D" : "#6E6E73")
+                    : (menuItem.isHighlighted ? "#FFFFFF" : (baseSurface.isDarkTheme ? "#ECECEE" : "#1C1C1E"))
+                opacity: (!menuItem.enabled && !menuItem.isHeading) ? 0.42 : 1.0
+            }
+
+            // Crisp vector macOS open submenu chevron
+            Canvas {
+                id: chevronCanvas
+                visible: Boolean(menuItem.subMenu)
+                width: 10
+                height: 12
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                readonly property color strokeCol: menuItem.isHighlighted
+                    ? "#FFFFFF" : (baseSurface.isDarkTheme ? "#98989D" : "#6E6E73")
+                onStrokeColChanged: requestPaint()
+                onVisibleChanged: if (visible) requestPaint()
+                onPaint: {
+                    const ctx = getContext("2d");
+                    ctx.clearRect(0, 0, width, height);
+                    ctx.strokeStyle = strokeCol;
+                    ctx.lineWidth = 1.5;
+                    ctx.lineCap = "round";
+                    ctx.lineJoin = "round";
+                    ctx.beginPath();
+                    ctx.moveTo(3.2, 2.5);
+                    ctx.lineTo(6.8, 6.0);
+                    ctx.lineTo(3.2, 9.5);
+                    ctx.stroke();
+                }
+            }
         }
     }
 
     component DockMenu: QQC2.Menu {
-        padding: 5
+        padding: 6
+        topPadding: 6
+        bottomPadding: 6
+        leftPadding: 6
+        rightPadding: 6
+        spacing: 1
         delegate: DockMenuItem {}
 
         background: Kirigami.ShadowedRectangle {
-            implicitWidth: 200
-            radius: 12
-            color: Kirigami.Theme.backgroundColor
+            implicitWidth: 210
+            radius: 14
+            color: baseSurface.isDarkTheme ? "#E825262A" : "#EEF4F5F7"
             border.width: 1
-            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.15)
-            shadow.yOffset: 2
-            shadow.size: 8
-            shadow.color: "#4d000000"
+            border.color: baseSurface.isDarkTheme ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.12)
+            shadow.yOffset: 4
+            shadow.size: 16
+            shadow.color: baseSurface.isDarkTheme ? "#78000000" : "#38000000"
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 1
+                radius: 13
+                color: "transparent"
+                gradient: Gradient {
+                    orientation: Gradient.Vertical
+                    GradientStop { position: 0.0; color: baseSurface.isDarkTheme ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.35) }
+                    GradientStop { position: 0.35; color: "transparent" }
+                    GradientStop { position: 1.0; color: "transparent" }
+                }
+            }
         }
     }
 
@@ -3500,10 +3657,25 @@ PlasmoidItem {
 
         Component.onCompleted: root.configureContextMenu(trackedMenu)
 
+        DockEffects.PopupPressObserver {
+            popup: trackedMenu.contentItem ? trackedMenu.contentItem.Window.window : null
+            enabled: trackedMenu.opened && popup !== null
+            onPressed: (window, position, button, modifiers) => {
+                if (window === popup) {
+                    return;
+                }
+                trackedMenu.close();
+            }
+        }
+
         onOpened: {
             if (!countedAsOpen) {
                 countedAsOpen = true;
                 root.menuOpened(trackedMenu);
+            }
+            const win = trackedMenu.contentItem ? trackedMenu.contentItem.Window.window : null;
+            if (win) {
+                win.requestActivate();
             }
         }
         onClosed: {
@@ -3521,7 +3693,7 @@ PlasmoidItem {
 
     TrackedMenu {
         id: minimizedWindowMenu
-        width: 260
+        width: 216
         property var entry: null
         function showFor(item) {
             entry = item.modelData;
@@ -3539,7 +3711,7 @@ PlasmoidItem {
 
     TrackedMenu {
         id: recentMenu
-        width: 260
+        width: 216
         property var entry: ({key:"", launcher:"", name:"", icon:""})
         function showFor(item) {
             entry = item.modelData;
@@ -3565,7 +3737,7 @@ PlasmoidItem {
 
     TrackedMenu {
         id: taskMenu
-        width: 292
+        width: 248
         property bool switchingFromDock: false
         property Transition fadeOut: Transition {
             NumberAnimation { property: "opacity"; to: 0; duration: 85 }
@@ -3635,14 +3807,13 @@ PlasmoidItem {
             onTriggered: windowActions.showWindows(taskMenu.windowHandles)
         }
 
-        QQC2.MenuSeparator {
+        DockMenuSeparator {
             visible: taskMenu.windowEntries.length > 0
         }
 
         DockMenuItem {
             text: i18n("Open")
             visible: !taskMenu.task.runningTask && !taskMenu.task.finderTask
-            icon.name: "system-run"
             onTriggered: root.openTask(taskMenu.taskIndex,
                 taskMenu.task.launcherOnly)
         }
@@ -3666,7 +3837,7 @@ PlasmoidItem {
             }
         }
 
-        QQC2.MenuSeparator {
+        DockMenuSeparator {
             visible: !taskMenu.task.finderTask
         }
 
@@ -3676,7 +3847,6 @@ PlasmoidItem {
             DockMenuItem {
                 text: taskMenu.task.pinned
                     ? i18n("Remove from Dock") : i18n("Keep in Dock")
-                icon.name: taskMenu.task.pinned ? "list-remove" : "bookmark-new"
                 enabled: taskMenu.task.launcherTarget.length > 0
                 onTriggered:
                     root.scheduleLauncherChange(taskMenu.task.launcherTarget, !taskMenu.task.pinned)
@@ -3690,7 +3860,6 @@ PlasmoidItem {
 
             DockMenuItem {
                 text: root.isVertical ? i18n("Move Up") : i18n("Move Left")
-                icon.name: root.isVertical ? "go-up" : "go-previous"
                 visible: taskMenu.task.pinned
                 enabled: root.stableVisualIndexForModelIndex(
                     taskMenu.taskIndex) > 0
@@ -3699,7 +3868,6 @@ PlasmoidItem {
 
             DockMenuItem {
                 text: root.isVertical ? i18n("Move Down") : i18n("Move Right")
-                icon.name: root.isVertical ? "go-down" : "go-next"
                 visible: taskMenu.task.pinned
                 enabled: root.stableVisualIndexForModelIndex(
                     taskMenu.taskIndex) < root.taskVisualCount - 1
@@ -3708,7 +3876,7 @@ PlasmoidItem {
 
         }
 
-        QQC2.MenuSeparator {
+        DockMenuSeparator {
             visible: taskMenu.task.runningTask
         }
 
@@ -3738,20 +3906,25 @@ PlasmoidItem {
                     !taskMenu.task.allMaximized)
             }
 
-            DockMenuItem {
-                text: taskMenu.task.groupParent
-                    ? i18n("Close All Windows") : i18n("Close")
-                enabled: taskMenu.task.canClose
-                onTriggered: root.closeTask(taskMenu.taskIndex)
-            }
-
-            QQC2.MenuSeparator {}
+            DockMenuSeparator {}
 
             DockMenuItem {
                 text: i18n("Force Quit Application…")
                 enabled: windowActions.interactiveForceQuitAvailable
                 onTriggered: root.startInteractiveForceQuit()
             }
+        }
+
+        DockMenuItem {
+            text: taskMenu.task.allMinimized ? i18n("Show") : i18n("Hide")
+            visible: taskMenu.task.runningTask && taskMenu.task.canMinimize
+            onTriggered: root.setTaskMinimized(taskMenu.taskIndex, !taskMenu.task.allMinimized)
+        }
+
+        DockMenuItem {
+            text: i18n("Quit")
+            visible: taskMenu.task.runningTask && taskMenu.task.canClose
+            onTriggered: root.closeTask(taskMenu.taskIndex)
         }
     }
 
@@ -3776,6 +3949,8 @@ PlasmoidItem {
         dragEnabled: true
         previewAvailable: false
         anyPreviewOpen: root.openPreviewCount > 0
+        sharedLabel: inOverlay ? dockLabel : null
+        magnificationMoving: inOverlay && hoverMotion.sampling
         suppressTooltip: root.openMenuCount > 0
         x: root.isVertical ? (inOverlay ? 0 : root.crossMargin)
             : (inOverlay ? overlayContent.centerForVisualIndex(dockIndex)
@@ -3791,7 +3966,7 @@ PlasmoidItem {
             root.startRecentDrag(recentTile, sceneX, sceneY)
         onDragMoved: (sceneX, sceneY, modifiers) =>
             root.moveRecentDrag(recentTile, sceneX, sceneY)
-        onDragEnded: root.finishRecentDrag(recentTile)
+        onDragEnded: committed => root.finishRecentDrag(committed)
 
         // Keep the shelf revealed while the label popup is visible.
         property bool previewCountedAsOpen: false
@@ -3879,6 +4054,8 @@ PlasmoidItem {
         showRunningIndicator: false
         previewAvailable: false
         anyPreviewOpen: root.openPreviewCount > 0
+        sharedLabel: inOverlay ? dockLabel : null
+        magnificationMoving: inOverlay && hoverMotion.sampling
         suppressTooltip: root.openMenuCount > 0
         x: root.isVertical ? (inOverlay ? 0 : root.crossMargin)
             : (inOverlay ? overlayContent.centerForVisualIndex(dockIndex)
@@ -3990,11 +4167,20 @@ PlasmoidItem {
         }
     }
 
+    // Only neighboring slots animate. Keep direct touch moves short while
+    // pointer-driven slides follow the measured single-slot Dock transition.
+    component SlotSlide: NumberAnimation {
+        duration: root.taskDragActive ? (root.touchReorder ? 80 : 240) : 125
+        easing.type: root.taskDragActive && !root.touchReorder ? Easing.InOutSine : Easing.OutCubic
+    }
+
     component TaskDelegate: DockItem {
         id: taskDelegate
 
         required property int index
         required property var model
+        property real pickupScale: 1.0
+        property real dragCenter: 0
         property real displayScale: 1.0
         property real displayCrossExtent: root.baseIconSize
         readonly property string originalAppName:
@@ -4060,7 +4246,9 @@ PlasmoidItem {
                 && root.activeAppGroupId === appGroup.id)
         readonly property bool finderTask: root.isFinderLauncher(launcherTarget, taskAppId)
         appName: appGroupLeader ? appGroup.name : finderTask ? i18n("Finder") : originalAppName
-        appIcon: /^applications:com\.spotify\.Client\.desktop$/i.test(String(launcherTarget))
+        appIcon: String(launcherTarget) === "applications:macos-apps.desktop"
+            ? Qt.resolvedUrl("../icons/tahoe-apps.svg")
+            : /^applications:com\.spotify\.Client\.desktop$/i.test(String(launcherTarget))
             ? "gnome-music" : originalAppIcon
         calendarDate: /^applications:org\.gnome\.Calendar\.desktop$/i.test(String(launcherTarget))
             ? root.calendarDate : new Date(NaN)
@@ -4092,6 +4280,8 @@ PlasmoidItem {
         launchBounceHeight: root.launchBounceHeight
         isAppGroup: appGroupLeader
         groupPreviewItems: appGroupPreviewItems
+        touchLiftRoom: root.crossMargin + (inOverlay
+            ? Math.max(0, root.maximumIconSize - scaledSize) + root.windowPadding : 0)
         dragEnabled: !appGroupMember && !finderTask
         enabled: !hiddenAppGroupMember
         opacity: hiddenAppGroupMember ? 0 : 1
@@ -4171,26 +4361,22 @@ PlasmoidItem {
         }
 
         Behavior on x {
-            enabled: (root.taskDragActive || root.launcherDropSlot >= 0 || root.reorderAnimationActive)
+            enabled: (root.taskDragActive ? !taskDelegate.inOverlay : root.launcherDropSlot >= 0 || root.reorderAnimationActive)
                 && !taskDelegate.isDragging
-            NumberAnimation {
-                duration: 125
-                easing.type: Easing.OutCubic
-            }
+            SlotSlide {}
         }
 
         Behavior on y {
-            enabled: (root.taskDragActive || root.launcherDropSlot >= 0 || root.reorderAnimationActive)
+            enabled: (root.taskDragActive ? !taskDelegate.inOverlay : root.launcherDropSlot >= 0 || root.reorderAnimationActive)
                 && !taskDelegate.isDragging
-            NumberAnimation {
-                duration: 125
-                easing.type: Easing.OutCubic
-            }
+            SlotSlide {}
         }
 
         property bool previewCountedAsOpen: false
 
         anyPreviewOpen: root.openPreviewCount > 0
+        sharedLabel: inOverlay ? dockLabel : null
+        magnificationMoving: inOverlay && hoverMotion.sampling
         previewAvailable: false
 
         function publishGeometry() {
@@ -4335,7 +4521,7 @@ PlasmoidItem {
         }
         onDragStarted: (sx, sy) => root.handleTaskDragStarted(taskDelegate, sx, sy)
         onDragMoved: (sx, sy, mods) => root.handleTaskDragMoved(taskDelegate, sx, sy, mods)
-        onDragEnded: root.handleTaskDragEnded()
+        onDragEnded: committed => root.handleTaskDragEnded(committed)
         onWindowActivated: (modelIdx) => {
             if (modelIdx && modelIdx.valid) {
                 tasksModel.requestActivate(modelIdx);
@@ -4755,6 +4941,8 @@ PlasmoidItem {
         launchBounceHeight: root.launchBounceHeight
         dragEnabled: false
         anyPreviewOpen: root.openPreviewCount > 0
+        sharedLabel: inOverlay ? dockLabel : null
+        magnificationMoving: inOverlay && hoverMotion.sampling
 
         onPreviewVisibilityChanged: (visible) => {
             if (visible && !previewCountedAsOpen) {
@@ -4779,9 +4967,8 @@ PlasmoidItem {
     }
 
     component StackHeading: DockMenuItem {
+        isHeading: true
         enabled: false
-        font.pixelSize: 11
-        height: visible ? implicitHeight : 0
     }
 
     component StackChoice: DockMenuItem {
@@ -4794,11 +4981,13 @@ PlasmoidItem {
         checked: owner.folderSettings[setting] === value
         QQC2.ButtonGroup.group: setting === "sortMode" ? owner.sortChoiceGroup
             : setting === "displayStack" ? owner.displayChoiceGroup : owner.viewChoiceGroup
-        onTriggered: root.updateStackSetting(owner.folderUrl, setting, value)
+        onTriggered: {
+            root.updateStackSetting(owner.folderUrl, setting, value);
+            root.closeOpenContextMenu();
+        }
     }
 
-    component StackSeparator: QQC2.MenuSeparator {
-        height: visible ? implicitHeight : 0
+    component StackSeparator: DockMenuSeparator {
     }
 
     component UtilityDelegate: AuxiliaryDelegate {
@@ -4901,6 +5090,7 @@ PlasmoidItem {
             return root.trashItemCount > 0 ? "user-trash-full" : "user-trash";
         }
         onClicked: {
+            root.closeOpenContextMenu();
             if (isFolder) {
                 var popupParent = utilityDelegate;
                 if (!inOverlay) {
@@ -5516,7 +5706,7 @@ PlasmoidItem {
                 borderOpacity: root.borderOpacity
                 shadowOpacity: root.shadowOpacity
                 showHighlight: root.showHighlight
-                highlightStrength: 0.58
+                highlightStrength: 0.32
             }
 
             FolderDropTarget {
@@ -5947,7 +6137,7 @@ PlasmoidItem {
             }
 
             function finishClosing() {
-                if (readyToClose && !root.dockResizeActive && !root.overlayHovered && !root.baseHovered
+                if (readyToClose && !root.taskDragActive && !root.dockResizeActive && !root.overlayHovered && !root.baseHovered
                         && !root.edgeHovered && root.openMenuCount === 0 && root.openPreviewCount === 0) {
                     root.overlayOpen = false;
                     Qt.callLater(root.republishTaskGeometry);
@@ -5956,6 +6146,20 @@ PlasmoidItem {
             readonly property real currentIconMainLength:
                 itemGeometry.iconMainLength
             readonly property real currentMainLength: itemGeometry.mainLength
+
+            DockLabel {
+                id: dockLabel
+                visible: !!owner && !root.taskDragActive
+                z: 20
+                edge: root.dockLocation
+            }
+
+            DockLabel {
+                z: 21
+                edge: root.dockLocation
+                removal: true
+                owner: root.dragInOverlay && root.dragWillUnpin ? root.draggedTask : null
+            }
 
             DockMagnification {
                 id: hoverMotion
@@ -5992,6 +6196,13 @@ PlasmoidItem {
                     ? itemGeometry.extents[index] / root.baseIconSize : 1.0;
             }
 
+            // The resting slots only change when the Dock layout changes.
+            readonly property var restingCenters: {
+                const start = (mainLength - root.restMainLength - root.launcherGap) / 2;
+                return Array.from({length: root.dockItemCount}, (_, index) =>
+                    start + root.baseCenterForIndex(index) - root.mainMargin);
+            }
+
             function calculateItemGeometry() {
                 var count = root.dockItemCount;
                 if (count <= 0) {
@@ -6006,9 +6217,6 @@ PlasmoidItem {
                     };
                 }
 
-                const restStart = (mainLength - root.restMainLength - root.launcherGap) / 2;
-                const restingCenters = Array.from({length: count}, (_, index) =>
-                    restStart + root.baseCenterForIndex(index) - root.mainMargin);
                 const geometry = MagnificationLayout.sampleIcons(restingCenters, hoverMotion.sample,
                     root.baseIconSize, root.zoomRadius, root.maxScale);
                 const centers = geometry.centers;
@@ -6122,7 +6330,7 @@ PlasmoidItem {
                 borderOpacity: root.borderOpacity
                 shadowOpacity: root.shadowOpacity
                 showHighlight: root.showHighlight
-                highlightStrength: 0.58
+                highlightStrength: 0.32
                 x: root.isVertical
                     ? overlayContent.surfaceCrossStart(width)
                     : overlayContent.itemGeometry.start - root.mainMargin
@@ -6269,13 +6477,42 @@ PlasmoidItem {
 
             TrackedMenu {
                 id: dockMenu
+                width: 232
 
                 DockMenuItem {
-                    text: i18n("Add Apps…")
-                    icon.name: "list-add"
-                    visible: root.addAppsAvailable
-                    onTriggered: root.openAddApps("")
+                    text: root.hideOnMaximized ? i18n("Turn Hiding Off") : i18n("Turn Hiding On")
+                    onTriggered: Plasmoid.configuration.hideOnMaximized = !root.hideOnMaximized
                 }
+
+                DockMenuItem {
+                    text: root.maxScale > 1.02 ? i18n("Turn Magnification Off") : i18n("Turn Magnification On")
+                    onTriggered: Plasmoid.configuration.maxScale = root.maxScale > 1.02 ? 1.0 : 1.5
+                }
+
+                DockMenu {
+                    title: i18n("Position on Screen")
+                    width: 150
+                    DockMenuItem {
+                        text: i18n("Left")
+                        checkable: true
+                        checked: Plasmoid.configuration.dockPosition === 1
+                        onTriggered: Plasmoid.configuration.dockPosition = 1
+                    }
+                    DockMenuItem {
+                        text: i18n("Bottom")
+                        checkable: true
+                        checked: Plasmoid.configuration.dockPosition === 0
+                        onTriggered: Plasmoid.configuration.dockPosition = 0
+                    }
+                    DockMenuItem {
+                        text: i18n("Right")
+                        checkable: true
+                        checked: Plasmoid.configuration.dockPosition === 2
+                        onTriggered: Plasmoid.configuration.dockPosition = 2
+                    }
+                }
+
+                DockMenuSeparator {}
 
                 DockMenuItem {
                     text: i18n("Show Recent Apps")
@@ -6286,8 +6523,15 @@ PlasmoidItem {
                 }
 
                 DockMenuItem {
-                    text: i18n("Configure Dock…")
-                    icon.name: "configure"
+                    text: i18n("Add Apps…")
+                    visible: root.addAppsAvailable
+                    onTriggered: root.openAddApps("")
+                }
+
+                DockMenuSeparator {}
+
+                DockMenuItem {
+                    text: i18n("Dock Settings…")
                     onTriggered: Plasmoid.internalAction("configure").trigger()
                 }
             }
@@ -6362,18 +6606,30 @@ PlasmoidItem {
                     model: tasksModel
 
                     delegate: TaskDelegate {
+                        id: overlayTask
                         inOverlay: true
                         readonly property int dockIndex: root.taskDockStartIndex
                             + root.visualIndexForModelIndex(index)
                         edgePointerOver: overlayContent.edgeOverIndex(dockIndex)
-                        displayScale: overlayContent.scaleAtDockIndex(dockIndex)
+                        // Only slot changes start a slide. Pointer samples can change
+                        // every frame without restarting that animation.
+                        property real visualSlot: dockIndex
+                        Behavior on visualSlot {
+                            enabled: root.taskDragActive && !overlayTask.isDragging && root.dockMotionEnabled
+                            SlotSlide {}
+                        }
+                        readonly property real slotCenter: MagnificationLayout.slotValue(
+                            overlayContent.itemGeometry.centers, visualSlot, 0)
+                        onSlotCenterChanged: {
+                            if (!isDragging || !root.taskDragActive) return;
+                            if (root.isVertical) dragOffsetY = dragCenter - slotCenter;
+                            else dragOffsetX = dragCenter - slotCenter;
+                        }
+                        displayScale: isDragging && root.taskDragActive ? pickupScale : MagnificationLayout.slotValue(
+                            overlayContent.itemGeometry.extents, visualSlot, root.baseIconSize) / root.baseIconSize
                         displayCrossExtent: root.maximumIconSize
-                        x: root.isVertical ? 0
-                            : overlayContent.centerForModelIndex(index)
-                                - scaledSize / 2
-                        y: root.isVertical
-                            ? overlayContent.centerForModelIndex(index)
-                                - scaledSize / 2 : 0
+                        x: root.isVertical ? 0 : slotCenter - scaledSize / 2
+                        y: root.isVertical ? slotCenter - scaledSize / 2 : 0
                     }
                 }
 

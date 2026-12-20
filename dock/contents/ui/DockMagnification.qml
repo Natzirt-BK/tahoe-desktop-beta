@@ -74,7 +74,7 @@ Item {
         const delta = pointer - center;
         if (active && elapsed > 0
                 && (pointerWasQuiet || pointerMovesConsistently || Math.abs(delta) >= 0.5)) {
-            const remaining = delta * Math.exp(-elapsed / 0.014);
+            const remaining = delta * Math.exp(-elapsed / 0.008);
             center = Math.abs(remaining) < 0.025 ? pointer : pointer - remaining;
         }
         if (elapsed <= 0 || strengthSettled) {

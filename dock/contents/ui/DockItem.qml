@@ -58,6 +58,16 @@ Item {
     // Kirigami.Units.toolTipDelay und damit länger als die Aufklapp-Verzögerung.
     property bool suppressTooltip: false
     property bool anyPreviewOpen: false
+    property bool magnificationMoving: false
+    property Item sharedLabel: null
+    readonly property alias titleIcon: iconContainer
+    readonly property bool wantsLabel: !!sharedLabel && iconHovered && tooltipOrPreviewAvailable
+        && hasTitleTooltip && !previewOpen && !anyPreviewOpen && visible && enabled
+    onWantsLabelChanged: {
+        if (!sharedLabel) return;
+        if (wantsLabel) sharedLabel.showFor(root);
+        else sharedLabel.hideFor(root, !tooltipOrPreviewAvailable || previewOpen || anyPreviewOpen);
+    }
     property bool isAppGroup: false
     property var groupPreviewItems: []
 
@@ -139,19 +149,48 @@ Item {
     }
 
     readonly property real indicatorSize: 4
-    readonly property real indicatorGap: 2
+    readonly property real indicatorGap: 0
     readonly property real crossExtent: crossIconExtent + indicatorGap + indicatorSize
     readonly property bool indicatorAtStart: (!isVertical
         && location === PlasmaCore.Types.TopEdge)
         || (isVertical && location === PlasmaCore.Types.LeftEdge)
 
     property bool isDragging: false
+    readonly property bool touchDragging: isDragging
+        && dragHandler.centroid.device?.type === PointerDevice.TouchScreen
+    property real touchLiftRoom: 10
+    readonly property real targetTouchLift: touchDragging
+        ? Math.max(0, Math.min(baseSize * 0.28, touchLiftRoom - scaledSize * 0.04)) : 0
+
+    property real touchLift: targetTouchLift
+    Behavior on touchLift {
+        NumberAnimation {
+            duration: root.touchDragging ? 85 : 125
+            easing.type: Easing.OutCubic
+        }
+    }
     property bool dropTarget: false
     property bool removeHintVisible: false
     property real dragOffsetX: 0
     property real dragOffsetY: 0
     property real dragVisualProgress:
         isDragging || dropTarget ? 1.0 : 0.0
+
+    // Keep the dragged artwork inside the layer surface, even when the
+    // pointer leaves it. The unpin gesture still uses the full pointer travel.
+    function boundedCrossOffset(delta) {
+        const surface = root.Window.window;
+        if (!surface) return 0;
+        const origin = root.mapToItem(surface.contentItem, iconContainer.x, iconContainer.y);
+        const start = isVertical ? origin.x : origin.y;
+        const extent = isVertical ? surface.width : surface.height;
+        const padding = scaledSize * 0.04;
+        const reserve = inOverlay ? (isVertical ? 96 : 42) : 0;
+        const lift = indicatorAtStart ? targetTouchLift : -targetTouchLift;
+        const low = Math.min(0, padding - start - lift + (indicatorAtStart ? 0 : reserve));
+        const high = Math.max(0, extent - start - scaledSize - padding - lift - (indicatorAtStart ? reserve : 0));
+        return Math.max(low, Math.min(high, delta));
+    }
 
     Behavior on dragOffsetX {
         enabled: !root.isDragging
@@ -213,7 +252,7 @@ Item {
     signal contextMenuRequested()
     signal dragStarted(real sceneX, real sceneY)
     signal dragMoved(real sceneX, real sceneY, int modifiers)
-    signal dragEnded()
+    signal dragEnded(bool committed)
     signal windowActivated(var modelIndex)
     signal windowClosed(var modelIndex)
     signal previewVisibilityChanged(bool visible)
@@ -284,9 +323,8 @@ Item {
     }
 
     function schedulePreviewOpen() {
-        // Preserve the short handoff even if the previous label closes first.
-        previewOpenTimer.interval = anyPreviewOpen && !hasWindowPreviews
-            ? 40 : Kirigami.Units.toolTipDelay;
+        if (sharedLabel && !hasWindowPreviews) return;
+        previewOpenTimer.interval = hasWindowPreviews ? Kirigami.Units.toolTipDelay : 55;
         previewOpenTimer.restart();
     }
 
@@ -294,7 +332,14 @@ Item {
         id: previewOpenTimer
         repeat: false
         onTriggered: {
-            if (root.iconHovered && root.tooltipOrPreviewAvailable) {
+            if (root.iconHovered && root.tooltipOrPreviewAvailable && (!root.sharedLabel || root.hasWindowPreviews)) {
+                // A separate Wayland window for every crossed icon stalls the
+                // animation. Only allocate one after the pointer settles.
+                if (root.magnificationMoving) {
+                    previewOpenTimer.interval = 32;
+                    previewOpenTimer.restart();
+                    return;
+                }
                 root.previewDataRequested = true;
                 root.setPreviewOpen(true);
             }
@@ -304,7 +349,7 @@ Item {
     Timer {
         id: previewCloseTimer
 
-        interval: root.hasWindowPreviews ? 180 : 40
+        interval: root.hasWindowPreviews ? 180 : 16
         repeat: false
         onTriggered: {
             if (!root.iconHovered && !root.previewHovered) {
@@ -328,6 +373,7 @@ Item {
             id: previewWindow
 
             readonly property int previewPadding: 8
+            readonly property int pointerHeight: !root.hasWindowPreviews && root.location === PlasmaCore.Types.BottomEdge ? 6 : 0
             property real placementLeft: 0
             property real placementTop: 0
             property real placementRight: 0
@@ -341,7 +387,7 @@ Item {
                 : previewContent.implicitWidth
             height: root.hasWindowPreviews
                 ? previewContent.implicitHeight + 2 * previewPadding
-                : previewContent.implicitHeight
+                : previewContent.implicitHeight + pointerHeight
             visible: false
 
             Kirigami.Theme.colorSet: Kirigami.Theme.Tooltip
@@ -383,18 +429,32 @@ Item {
 
             Kirigami.ShadowedRectangle {
                 anchors.fill: parent
+                anchors.bottomMargin: previewWindow.pointerHeight
                 visible: !root.hasWindowPreviews
                 radius: height / 2
-                color: Qt.rgba(Kirigami.Theme.backgroundColor.r,
-                    Kirigami.Theme.backgroundColor.g,
-                    Kirigami.Theme.backgroundColor.b, 0.94)
+                color: Qt.rgba(0.035, 0.075, 0.085, 0.78)
                 border.width: 1
-                border.color: Qt.rgba(Kirigami.Theme.textColor.r,
-                    Kirigami.Theme.textColor.g,
-                    Kirigami.Theme.textColor.b, 0.22)
-                shadow.size: 8
+                border.color: Qt.rgba(1, 1, 1, 0.13)
+                shadow.size: 10
                 shadow.yOffset: 2
-                shadow.color: Qt.rgba(0, 0, 0, 0.35)
+                shadow.color: Qt.rgba(0, 0, 0, 0.42)
+            }
+
+            Canvas {
+                visible: previewWindow.pointerHeight > 0
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                width: 16; height: previewWindow.pointerHeight
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.reset()
+                    ctx.fillStyle = Qt.rgba(0.035, 0.075, 0.085, 0.78)
+                    ctx.beginPath()
+                    ctx.moveTo(0, 0)
+                    ctx.bezierCurveTo(4, 0, 6, 6, 8, 6)
+                    ctx.bezierCurveTo(10, 6, 12, 0, 16, 0)
+                    ctx.fill()
+                }
             }
 
             onVisibleChanged: {
@@ -429,6 +489,7 @@ Item {
                 anchors.fill: parent
                 anchors.margins: root.hasWindowPreviews
                     ? previewWindow.previewPadding : 0
+                anchors.bottomMargin: root.hasWindowPreviews ? previewWindow.previewPadding : previewWindow.pointerHeight
                 windowsList: root.windowsList
                 appIcon: root.appIcon
                 appName: root.appName
@@ -602,8 +663,10 @@ Item {
 
     Rectangle {
         anchors.centerIn: iconContainer
+        anchors.horizontalCenterOffset: root.dragOffsetX
+        anchors.verticalCenterOffset: root.dragOffsetY
         z: 20
-        visible: root.removeHintVisible
+        visible: root.removeHintVisible && !root.inOverlay
         width: removeLabel.implicitWidth + 12
         height: 22
         radius: 6
@@ -621,11 +684,13 @@ Item {
 
     Item {
         id: iconContainer
+        // Centre the artwork on the tray while reserving the dot at the edge.
+        readonly property real alignmentInset: root.indicatorSize / 2
 
         property real bounceOffset: 0
         property real startupOffset: 0
         property real attentionOffset: 0
-        readonly property real lift: Math.max(bounceOffset, startupOffset, attentionOffset)
+        readonly property real lift: Math.max(bounceOffset, startupOffset, attentionOffset, root.touchLift)
 
         width: root.scaledSize
         height: root.scaledSize
@@ -636,10 +701,10 @@ Item {
                 return 0;
             }
             if (root.indicatorAtStart) {
-                return root.indicatorSize + root.indicatorGap;
+                return root.indicatorSize + root.indicatorGap - alignmentInset;
             }
             if (root.location === PlasmaCore.Types.RightEdge) {
-                return root.crossIconExtent - width;
+                return root.crossIconExtent - width + alignmentInset;
             }
             return (root.crossIconExtent - width) / 2;
         }
@@ -648,15 +713,15 @@ Item {
                 return 0;
             }
             if (root.indicatorAtStart) {
-                return root.indicatorSize + root.indicatorGap;
+                return root.indicatorSize + root.indicatorGap - alignmentInset;
             }
             if (root.location === PlasmaCore.Types.BottomEdge) {
-                return root.crossIconExtent - height;
+                return root.crossIconExtent - height + alignmentInset;
             }
             return (root.crossIconExtent - height) / 2;
         }
 
-        opacity: root.removeHintVisible ? 0.3 : 1.0 - root.dragVisualProgress * 0.06
+        opacity: root.removeHintVisible && !root.inOverlay ? 0.3 : 1.0 - root.dragVisualProgress * 0.06
 
         transform: Translate {
             x: {
@@ -718,28 +783,30 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     anchors.margins: Math.round(parent.width * 0.065)
-                    radius: width * 0.20
+                    radius: width * 0.235
                     antialiasing: true
-                    color: "#f7f8fa"
-                    border.color: "#bfc6ce"
+                    color: "#fafafa"
+                    border.color: "#eeeeee"
                     border.width: Math.max(1, width * 0.015)
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        y: Math.round(parent.height * 0.12)
+                        y: Math.round(parent.height * 0.095)
                         text: Qt.formatDate(root.calendarDate, "ddd")
                         renderType: Text.CurveRendering
-                        font.pixelSize: Math.max(6, Math.round(parent.width * 0.19))
+                        font.family: "SF Pro Text"
+                        font.pixelSize: Math.max(6, Math.round(parent.width * 0.2))
                         font.weight: Font.DemiBold
-                        color: "#bc2738"
+                        color: "#ec2526"
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        y: Math.round(parent.height * 0.31)
+                        y: Math.round(parent.height * 0.245)
                         text: root.calendarDate.getDate()
                         renderType: Text.CurveRendering
-                        font.pixelSize: parent.width * 0.46
-                        font.weight: Font.DemiBold
-                        color: "#252b36"
+                        font.family: "SF Pro"
+                        font.pixelSize: parent.width * 0.59
+                        font.weight: Font.Normal
+                        color: "#171719"
                     }
                 }
             }
@@ -834,7 +901,31 @@ Item {
             cursorShape: Qt.ArrowCursor
         }
 
+        // Touch points have no mouse button, so every button handler can claim them.
         TapHandler {
+            id: fingerTap
+            dragThreshold: root.dragEnabled
+                ? Math.min(6, Qt.styleHints.startDragDistance) : Qt.styleHints.startDragDistance
+            enabled: root.enabled
+            acceptedDevices: PointerDevice.TouchScreen
+            gesturePolicy: TapHandler.DragThreshold
+            longPressThreshold: 0.55
+            property bool held: false
+            onPressedChanged: if (pressed) held = false
+            onLongPressed: {
+                held = true;
+                root.setPreviewOpen(false);
+                root.contextMenuRequested();
+            }
+            onTapped: {
+                if (held) return;
+                root.setPreviewOpen(false);
+                root.clicked();
+            }
+        }
+
+        TapHandler {
+            acceptedDevices: PointerDevice.AllDevices & ~PointerDevice.TouchScreen
             id: primaryTap
 
             enabled: root.enabled
@@ -855,32 +946,38 @@ Item {
 
         DragHandler {
             id: dragHandler
+            dragThreshold: centroid.device?.type === PointerDevice.TouchScreen
+                ? fingerTap.dragThreshold : Qt.styleHints.startDragDistance
 
             enabled: root.dragEnabled && root.enabled
             acceptedButtons: Qt.LeftButton
             target: null
 
             onActiveChanged: {
-                if (active) {
+                if (active && !(fingerTap.held && centroid.device.type === PointerDevice.TouchScreen)) {
                     root.setPreviewOpen(false);
                     root.isDragging = true;
                     root.dragStarted(centroid.scenePressPosition.x,
                         centroid.scenePressPosition.y);
                     root.dragMoved(centroid.scenePosition.x,
                         centroid.scenePosition.y, centroid.modifiers);
-                } else if (root.isDragging) {
-                    // Commit the drop while this delegate is still marked as
-                    // dragged. Its visual slot can then settle without a
-                    // one-frame jump caused by the model move.
-                    root.dragEnded();
-                    root.isDragging = false;
-                    root.dragOffsetX = 0;
-                    root.dragOffsetY = 0;
                 }
             }
 
+            // activeChanged(false) precedes cancellation. Only an actual release
+            // may commit a reorder, group, or removal.
+            onGrabChanged: (transition, point) => {
+                if (!root.isDragging || (transition !== PointerDevice.UngrabExclusive
+                        && transition !== PointerDevice.CancelGrabExclusive)) return;
+                root.dragEnded(transition === PointerDevice.UngrabExclusive
+                    && point.state === EventPoint.Released);
+                root.isDragging = false;
+                root.dragOffsetX = 0;
+                root.dragOffsetY = 0;
+            }
+
             onCentroidChanged: {
-                if (active) {
+                if (active && root.isDragging) {
                     root.dragMoved(centroid.scenePosition.x,
                         centroid.scenePosition.y, centroid.modifiers);
                 }
@@ -888,6 +985,7 @@ Item {
         }
 
         TapHandler {
+            acceptedDevices: PointerDevice.AllDevices & ~PointerDevice.TouchScreen
             enabled: root.enabled
             acceptedButtons: Qt.MiddleButton
             gesturePolicy: TapHandler.ReleaseWithinBounds
@@ -899,6 +997,7 @@ Item {
         }
 
         TapHandler {
+            acceptedDevices: PointerDevice.AllDevices & ~PointerDevice.TouchScreen
             enabled: root.enabled
             acceptedButtons: Qt.RightButton
             gesturePolicy: TapHandler.ReleaseWithinBounds
@@ -917,7 +1016,7 @@ Item {
         height: root.indicatorSize
         radius: Math.min(width, height) / 2
         color: root.runningDotColor
-        opacity: 0.9
+        opacity: 0.62
         visible: root.showRunningIndicator
         x: {
             if (!root.isVertical) {
@@ -967,6 +1066,7 @@ Item {
     }
 
     function setPreviewOpen(open) {
+        if (!open && sharedLabel && iconHovered) sharedLabel.hideFor(root, true);
         var requested = Boolean(open && tooltipOrPreviewAvailable);
         var previewWindow = previewWindowObject;
         var windowVisible = previewWindow !== null && previewWindow.visible;
@@ -1019,7 +1119,7 @@ Item {
         }
         var spacing = root.hasWindowPreviews
             ? Kirigami.Units.smallSpacing
-            : Kirigami.Units.smallSpacing + 2;
+            : 11;
         var targetScreen = previewWindow.screen;
         if (!targetScreen) {
             return;

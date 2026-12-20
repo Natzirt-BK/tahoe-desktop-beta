@@ -42,7 +42,32 @@ TestCase {
     }
 
     function cleanup() {
+        dockItem.edgePointerOver = false;
+        dockItem.magnificationMoving = false;
         dockItem.setPreviewOpen(false);
+    }
+
+    function test_sweepDefersTooltipUntilSettled() {
+        dockItem.magnificationMoving = true;
+        dockItem.edgePointerOver = true;
+        wait(140);
+        verify(!dockItem.previewOpen);
+        verify(!dockItem.previewDataRequested);
+        dockItem.magnificationMoving = false;
+        tryCompare(dockItem, "previewOpen", true, 500);
+        dockItem.edgePointerOver = false;
+        tryCompare(dockItem, "previewOpen", false, 500);
+    }
+
+    function test_sweepDoesNotOpenStaleTooltip() {
+        dockItem.magnificationMoving = true;
+        dockItem.edgePointerOver = true;
+        wait(90);
+        dockItem.edgePointerOver = false;
+        dockItem.magnificationMoving = false;
+        wait(100);
+        verify(!dockItem.previewOpen);
+        verify(!dockItem.previewDataRequested);
     }
 
     function test_titleTooltipAvailability() {
